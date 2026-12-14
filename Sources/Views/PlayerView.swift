@@ -48,6 +48,7 @@ struct PlayerView: View {
     @State private var duration: Double = 0
     @State private var scrubPreviewTime: Double?
     @State private var scrubStreak: Int = 0
+    @State private var lastScrubTapDate: Date = .distantPast
     @State private var holdScrubTask: Task<Void, Never>?
     @State private var scrubCommitTask: Task<Void, Never>?
 
@@ -805,7 +806,14 @@ struct PlayerView: View {
 
     private func beginScrubHold(direction: Double) {
         holdScrubTask?.cancel()
-        scrubStreak = 0
+        scrubCommitTask?.cancel()
+        let now = Date()
+        if now.timeIntervalSince(lastScrubTapDate) < 0.45 {
+            scrubStreak = min(scrubStreak + 1, 20)
+        } else {
+            scrubStreak = 0
+        }
+        lastScrubTapDate = now
         stepScrubOnce(direction: direction)
 
         // If button stays held down, smoothly scrub forward/backward at ramping speed
@@ -813,6 +821,7 @@ struct PlayerView: View {
             try? await Task.sleep(for: .milliseconds(360))
             while !Task.isCancelled {
                 scrubStreak = min(scrubStreak + 1, 20)
+                lastScrubTapDate = Date()
                 stepScrubOnce(direction: direction)
                 try? await Task.sleep(for: .milliseconds(160))
             }
@@ -822,16 +831,23 @@ struct PlayerView: View {
     private func endScrubHold() {
         holdScrubTask?.cancel()
         holdScrubTask = nil
+        // Debounce 650ms after release so rapid taps accumulate into ONE clean seek
+        // instead of flushing AVPlayer's 4K buffer on every single tap! (Press Select to jump immediately.)
         if scrubPreviewTime != nil {
-            commitPendingScrub()
+            scrubCommitTask?.cancel()
+            scrubCommitTask = Task {
+                try? await Task.sleep(for: .milliseconds(650))
+                guard !Task.isCancelled, holdScrubTask == nil else { return }
+                commitPendingScrub()
+            }
         }
     }
 
     private func stepScrubOnce(direction: Double) {
         let step: Double
         switch scrubStreak {
-        case 0...2: step = 15
-        case 3...6: step = 30
+        case 0...4: step = 15
+        case 5...9: step = 30
         default: step = 60
         }
         let base = scrubPreviewTime ?? currentTime
@@ -840,10 +856,10 @@ struct PlayerView: View {
         scrubPreviewTime = target
         scheduleHUDAutoHide()
 
-        // Commit automatically if user did a quick single tap (or swipe)
+        // Fallback commit timer for swipe gestures that don't emit a separate keyUp
         scrubCommitTask?.cancel()
         scrubCommitTask = Task {
-            try? await Task.sleep(for: .milliseconds(280))
+            try? await Task.sleep(for: .milliseconds(650))
             guard !Task.isCancelled, holdScrubTask == nil else { return }
             commitPendingScrub()
         }
@@ -859,8 +875,8 @@ struct PlayerView: View {
         lastKnownPosition = target
         player.seek(
             to: CMTime(seconds: target, preferredTimescale: 600),
-            toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600),
-            toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)
+            toleranceBefore: CMTime(seconds: 2.0, preferredTimescale: 600),
+            toleranceAfter: CMTime(seconds: 2.0, preferredTimescale: 600)
         )
         scheduleHUDAutoHide()
     }

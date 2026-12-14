@@ -1,8 +1,9 @@
 import SwiftUI
 
-struct DiscoverView: View {
+struct DiscoverView<Header: View>: View {
     @EnvironmentObject private var api: CompanionAPI
     let onSelectItem: (MediaItem) -> Void
+    @ViewBuilder let header: () -> Header
 
     @State private var filters: DiscoverFiltersResponse?
     @State private var mediaType: String = "series" // "series" | "movie"
@@ -60,6 +61,8 @@ struct DiscoverView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 26) {
+                header()
+
                 // Clean, combinable Dropdown Filter Bar
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {

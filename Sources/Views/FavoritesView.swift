@@ -1,8 +1,9 @@
 import SwiftUI
 
-struct FavoritesView: View {
+struct FavoritesView<Header: View>: View {
     @EnvironmentObject private var api: CompanionAPI
     let onSelectItem: (MediaItem) -> Void
+    @ViewBuilder let header: () -> Header
 
     @State private var items: [MediaItem] = []
     @State private var isLoading = true
@@ -12,6 +13,8 @@ struct FavoritesView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 28) {
+                header()
+
                 Text("My List")
                     .font(.title2.bold())
                     .padding(.horizontal, 72)

@@ -1,8 +1,9 @@
 import SwiftUI
 
-struct CalendarView: View {
+struct CalendarView<Header: View>: View {
     @EnvironmentObject private var api: CompanionAPI
     let onSelectItem: (MediaItem) -> Void
+    @ViewBuilder let header: () -> Header
 
     @State private var events: [CalendarEvent] = []
     @State private var isLoading = true
@@ -10,6 +11,8 @@ struct CalendarView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 28) {
+                header()
+
                 Text("Upcoming Releases")
                     .font(.title2.bold())
                     .padding(.horizontal, 72)

@@ -1,11 +1,12 @@
 import SwiftUI
 
-struct HomeView: View {
+struct HomeView<Header: View>: View {
     @EnvironmentObject private var api: CompanionAPI
     let onSelectItem: (MediaItem) -> Void
     let onSelectProgress: (MediaItem, Int?, Int?) -> Void
     let onPlayNow: (PlaybackLaunchRequest) -> Void
     let onSelectCollection: (CollectionBrowseTarget) -> Void
+    let header: (@escaping () -> Void) -> Header
 
     @State private var home: HomeResponse?
     @State private var isLoading = true
@@ -15,10 +16,18 @@ struct HomeView: View {
     var body: some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 48) {
+                VStack(alignment: .leading, spacing: 0) {
                     Color.clear
                         .frame(height: 1)
                         .id("home_top")
+
+                    header {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            scrollProxy.scrollTo("home_top", anchor: .top)
+                        }
+                    }
+
+                    LazyVStack(alignment: .leading, spacing: 48) {
 
                     if let hero = home?.hero {
                         HeroBannerView(
@@ -114,8 +123,9 @@ struct HomeView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 120)
                     }
+                    }
+                    .padding(.bottom, 80)
                 }
-                .padding(.bottom, 80)
             }
             .onChange(of: isHeroFocused) { _, focused in
                 if focused {

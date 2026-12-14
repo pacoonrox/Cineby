@@ -91,7 +91,7 @@ struct HomeView: View {
                 if isLoading && home == nil {
                     HStack {
                         Spacer()
-                        ProgressView("Loading Cineby…")
+                        ProgressView("Loading Vivid…")
                             .padding(.top, 140)
                         Spacer()
                     }

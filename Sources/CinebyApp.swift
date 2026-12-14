@@ -122,15 +122,17 @@ private struct CinebySplashOverlay: View {
                         .fill(
                             LinearGradient(
                                 colors: [
-                                    Color(red: 0.90, green: 0.04, blue: 0.08),
-                                    Color(red: 1.0, green: 0.18, blue: 0.33),
+                                    Color(red: 0.96, green: 0.20, blue: 0.36),
+                                    Color(red: 0.98, green: 0.56, blue: 0.18),
+                                    Color(red: 0.54, green: 0.28, blue: 0.94),
+                                    Color(red: 0.16, green: 0.80, blue: 0.96),
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
                         )
                         .frame(width: 72, height: 72)
-                        .shadow(color: Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.65), radius: 24)
+                        .shadow(color: Color(red: 0.54, green: 0.28, blue: 0.94).opacity(0.65), radius: 24)
 
                     Image(systemName: "play.fill")
                         .font(.system(size: 32, weight: .bold))
@@ -138,7 +140,7 @@ private struct CinebySplashOverlay: View {
                         .offset(x: 2)
                 }
 
-                Text("Cineby")
+                Text("Vivid")
                     .font(.system(size: 70, weight: .bold, design: .rounded))
                     .tracking(-1.5)
                     .foregroundStyle(.white)

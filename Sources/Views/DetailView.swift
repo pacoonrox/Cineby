@@ -4,6 +4,7 @@ struct DetailView: View {
     @EnvironmentObject private var api: CompanionAPI
     let item: MediaItem
     let onPlay: (PlaybackLaunchRequest) -> Void
+    let onSelectRecommendation: (MediaItem) -> Void
     let onDismiss: () -> Void
 
     @State private var details: DetailsResponse?
@@ -27,8 +28,8 @@ struct DetailView: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 40) {
-                // Infuse-style full-bleed backdrop hero
+            VStack(alignment: .leading, spacing: 44) {
+                // Infuse-inspired full-bleed backdrop hero
                 ZStack(alignment: .bottomLeading) {
                     AsyncImage(url: URL(string: meta.background ?? meta.poster ?? "")) { phase in
                         if let img = phase.image {
@@ -37,75 +38,120 @@ struct DetailView: View {
                             Color(white: 0.08)
                         }
                     }
-                    .frame(height: 600)
+                    .frame(height: 620)
                     .frame(maxWidth: .infinity)
                     .clipped()
                     .overlay(
                         LinearGradient(
-                            colors: [.clear, Color(red: 0.04, green: 0.045, blue: 0.065).opacity(0.7), Color(red: 0.04, green: 0.045, blue: 0.065)],
+                            colors: [
+                                .clear,
+                                Color(red: 0.04, green: 0.045, blue: 0.065).opacity(0.62),
+                                Color(red: 0.04, green: 0.045, blue: 0.065),
+                            ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
                     .overlay(
                         LinearGradient(
-                            colors: [Color(red: 0.04, green: 0.045, blue: 0.065).opacity(0.9), .clear],
+                            colors: [Color(red: 0.04, green: 0.045, blue: 0.065).opacity(0.92), .clear],
                             startPoint: .leading,
                             endPoint: .center
                         )
                     )
 
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 14) {
                         Text(meta.name)
-                            .font(.system(size: 56, weight: .bold, design: .rounded))
+                            .font(.system(size: 50, weight: .bold, design: .rounded))
                             .lineLimit(2)
-                            .frame(maxWidth: 960, alignment: .leading)
+                            .frame(maxWidth: 940, alignment: .leading)
 
-                        HStack(spacing: 18) {
-                            if let year = meta.releaseInfo, !year.isEmpty { Text(year) }
-                            if let runtime = meta.runtime, !runtime.isEmpty { Text(runtime) }
+                        // Infuse metadata pill bar
+                        HStack(spacing: 14) {
+                            if let cert = meta.certification, !cert.isEmpty {
+                                Text(cert)
+                                    .font(.caption.weight(.bold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .stroke(Color.white.opacity(0.45), lineWidth: 1.2)
+                                    )
+                            }
+                            if let year = meta.releaseInfo, !year.isEmpty {
+                                Text(year)
+                            }
+                            if let runtime = meta.runtime, !runtime.isEmpty {
+                                Text(runtime)
+                            }
                             if let rating = meta.imdbRating, !rating.isEmpty {
-                                Label(rating, systemImage: "star.fill").foregroundStyle(.yellow)
+                                HStack(spacing: 5) {
+                                    Image(systemName: "star.fill").foregroundStyle(.yellow)
+                                    Text(rating).foregroundStyle(.white)
+                                }
                             }
                             if let genres = meta.genres, !genres.isEmpty {
                                 Text(genres.prefix(3).joined(separator: " · "))
                             }
                         }
                         .font(.callout.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.76))
+
+                        if let tagline = meta.tagline, !tagline.isEmpty {
+                            Text(tagline)
+                                .font(.callout.italic())
+                                .foregroundStyle(.white.opacity(0.65))
+                                .lineLimit(1)
+                        }
 
                         if let desc = meta.description, !desc.isEmpty {
                             Text(desc)
-                                .font(.body)
-                                .foregroundStyle(.white.opacity(0.86))
+                                .font(.callout)
+                                .foregroundStyle(.white.opacity(0.88))
                                 .lineLimit(4)
-                                .frame(maxWidth: 880, alignment: .leading)
+                                .frame(maxWidth: 860, alignment: .leading)
                         }
 
-                        HStack(spacing: 22) {
+                        if let director = meta.director, !director.isEmpty {
+                            Text("\(meta.isSeries ? "Created by" : "Directed by") \(director)")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.58))
+                        }
+
+                        // Compact Infuse-style Play/Resume action row
+                        HStack(spacing: 16) {
                             Button { launchPrimary() } label: {
-                                Label(primaryButtonTitle, systemImage: "play.fill")
-                                    .font(.headline)
-                                    .padding(.horizontal, 30)
-                                    .padding(.vertical, 16)
+                                HStack(spacing: 10) {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 18, weight: .bold))
+                                    Text(primaryButtonTitle)
+                                        .font(.system(size: 20, weight: .semibold))
+                                }
+                                .padding(.horizontal, 22)
+                                .padding(.vertical, 10)
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
 
-                            Button("Back", action: onDismiss)
-                                .buttonStyle(.bordered)
+                            Button(action: onDismiss) {
+                                Text("Back")
+                                    .font(.system(size: 18, weight: .medium))
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 10)
+                            }
+                            .buttonStyle(.bordered)
                         }
                         .padding(.top, 8)
                     }
                     .padding(.horizontal, 80)
-                    .padding(.bottom, 44)
+                    .padding(.bottom, 40)
                 }
 
-                // Series Seasons & Episodes
+                // Series Seasons & Episodes with rich metadata
                 if meta.isSeries, let seasons = meta.seasons, !seasons.isEmpty {
-                    VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 22) {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 16) {
+                            HStack(spacing: 14) {
                                 ForEach(seasons) { s in
                                     Button(s.name) {
                                         selectedSeason = s.seasonNumber
@@ -119,36 +165,64 @@ struct DetailView: View {
                         }
 
                         if isLoadingSeason {
-                            ProgressView()
-                                .padding(.horizontal, 80)
+                            ProgressView().padding(.horizontal, 80)
                         } else {
                             ScrollView(.horizontal, showsIndicators: false) {
-                                LazyHStack(spacing: 30) {
+                                LazyHStack(spacing: 28) {
                                     ForEach(episodes) { ep in
                                         Button { launchEpisode(ep) } label: {
                                             VStack(alignment: .leading, spacing: 10) {
-                                                AsyncImage(url: URL(string: ep.still ?? meta.background ?? "")) { phase in
-                                                    if let img = phase.image {
-                                                        img.resizable().aspectRatio(contentMode: .fill)
-                                                    } else {
-                                                        Color(white: 0.14)
+                                                ZStack(alignment: .bottomLeading) {
+                                                    AsyncImage(url: URL(string: ep.still ?? meta.background ?? "")) { phase in
+                                                        if let img = phase.image {
+                                                            img.resizable().aspectRatio(contentMode: .fill)
+                                                        } else {
+                                                            Color(white: 0.14)
+                                                        }
                                                     }
+                                                    .frame(width: 390, height: 219)
+                                                    .clipped()
+                                                    .overlay(
+                                                        LinearGradient(
+                                                            colors: [.clear, .black.opacity(0.68)],
+                                                            startPoint: .center,
+                                                            endPoint: .bottom
+                                                        )
+                                                    )
+
+                                                    HStack(spacing: 10) {
+                                                        Text(ep.code)
+                                                            .font(.caption.weight(.bold))
+                                                            .padding(.horizontal, 8)
+                                                            .padding(.vertical, 3)
+                                                            .background(Color.black.opacity(0.65), in: Capsule())
+                                                        if ep.runtime > 0 {
+                                                            Text("\(ep.runtime)m")
+                                                                .font(.caption)
+                                                                .foregroundStyle(.white.opacity(0.85))
+                                                        }
+                                                        Spacer()
+                                                        if let r = ep.rating, !r.isEmpty {
+                                                            Label(r, systemImage: "star.fill")
+                                                                .font(.caption.weight(.semibold))
+                                                                .foregroundStyle(.yellow)
+                                                        }
+                                                    }
+                                                    .padding(12)
                                                 }
-                                                .frame(width: 380, height: 214)
-                                                .clipped()
                                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-                                                Text("\(ep.code) · \(ep.title)")
+                                                Text(ep.title)
                                                     .font(.headline)
                                                     .lineLimit(1)
-                                                    .frame(width: 380, alignment: .leading)
+                                                    .frame(width: 390, alignment: .leading)
 
                                                 if !ep.overview.isEmpty {
                                                     Text(ep.overview)
                                                         .font(.caption)
                                                         .foregroundStyle(.secondary)
-                                                        .lineLimit(2)
-                                                        .frame(width: 380, alignment: .leading)
+                                                        .lineLimit(3)
+                                                        .frame(width: 390, alignment: .leading)
                                                 }
                                             }
                                         }
@@ -161,12 +235,68 @@ struct DetailView: View {
                         }
                     }
                 }
+
+                // Cast Strip
+                if let cast = meta.cast, !cast.isEmpty {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text("Cast")
+                            .font(.title3.weight(.bold))
+                            .padding(.horizontal, 80)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 28) {
+                                ForEach(cast) { person in
+                                    VStack(spacing: 10) {
+                                        AsyncImage(url: URL(string: person.profile ?? "")) { phase in
+                                            if let img = phase.image {
+                                                img.resizable().aspectRatio(contentMode: .fill)
+                                            } else {
+                                                ZStack {
+                                                    Color(white: 0.16)
+                                                    Image(systemName: "person.fill")
+                                                        .font(.title2)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            }
+                                        }
+                                        .frame(width: 136, height: 136)
+                                        .clipShape(Circle())
+
+                                        Text(person.name)
+                                            .font(.caption.weight(.semibold))
+                                            .lineLimit(1)
+                                            .frame(width: 150)
+
+                                        if !person.character.isEmpty {
+                                            Text(person.character)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                                .frame(width: 150)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 80)
+                            .padding(.vertical, 8)
+                        }
+                    }
+                }
+
+                // More Like This
+                if let recs = meta.recommendations, !recs.isEmpty {
+                    PosterShelfView(
+                        title: "More Like This",
+                        items: recs,
+                        onSelect: onSelectRecommendation
+                    )
+                }
             }
             .padding(.bottom, 80)
         }
         .background(Color(red: 0.04, green: 0.045, blue: 0.065).ignoresSafeArea())
         .onExitCommand(perform: onDismiss)
-        .task { await loadInitial() }
+        .task(id: item.id) { await loadInitial() }
     }
 
     private func loadInitial() async {

@@ -1,9 +1,19 @@
 import Foundation
 
+struct CastMember: Identifiable, Codable, Hashable {
+    let id: Int
+    let name: String
+    let character: String
+    let profile: String?
+}
+
 struct MediaItem: Identifiable, Codable, Hashable {
     let id: String
     let type: String
     let name: String
+    let tagline: String?
+    let certification: String?
+    let director: String?
     let poster: String?
     let background: String?
     let releaseInfo: String?
@@ -11,6 +21,8 @@ struct MediaItem: Identifiable, Codable, Hashable {
     let description: String?
     let runtime: String?
     let genres: [String]?
+    let cast: [CastMember]?
+    let recommendations: [MediaItem]?
     let seasons: [SeasonSummary]?
 
     var isSeries: Bool { type == "series" || type == "tv" }
@@ -39,6 +51,7 @@ struct EpisodeItem: Identifiable, Codable, Hashable {
     let still: String?
     let airDate: String
     let runtime: Int
+    let rating: String?
 
     var id: String { "S\(season)E\(episode)" }
     var code: String { String(format: "S%02dE%02d", season, episode) }

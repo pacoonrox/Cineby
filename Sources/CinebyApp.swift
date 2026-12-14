@@ -64,6 +64,9 @@ struct RootShellView: View {
                             activePlayback = req
                         }
                     },
+                    onSelectRecommendation: { rec in
+                        selectedDetail = rec
+                    },
                     onDismiss: { selectedDetail = nil }
                 )
             }

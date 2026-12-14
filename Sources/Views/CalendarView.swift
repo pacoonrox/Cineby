@@ -43,6 +43,9 @@ struct CalendarView: View {
                                     id: ev.contentId,
                                     type: ev.type,
                                     name: ev.title,
+                                    tagline: nil,
+                                    certification: nil,
+                                    director: nil,
                                     poster: ev.poster,
                                     background: nil,
                                     releaseInfo: String(ev.releaseDate.prefix(4)),
@@ -50,6 +53,8 @@ struct CalendarView: View {
                                     description: ev.label,
                                     runtime: nil,
                                     genres: nil,
+                                    cast: nil,
+                                    recommendations: nil,
                                     seasons: nil
                                 ))
                             } label: {

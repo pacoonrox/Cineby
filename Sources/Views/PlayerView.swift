@@ -77,16 +77,17 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
             }
 
-            // Invisible wake button when HUD is hidden:
-            // Left/Right wakes on scrubber & scrubs immediately; Down wakes on controls; Select/Up wakes on scrubber.
+            // Tiny invisible 1x1 focus anchor when HUD is hidden (NEVER full-screen, so tvOS
+            // never draws a white focus-highlight blanket over the video!).
             if !showHUD && !isPreparing && errorText == nil {
                 Button {
                     revealHUD(focus: .scrubber)
                 } label: {
-                    Color.clear
+                    Color.clear.frame(width: 1, height: 1)
                 }
-                .buttonStyle(.plain)
-                .ignoresSafeArea()
+                .buttonStyle(NoFocusEffectButtonStyle())
+                .focusEffectDisabled()
+                .opacity(0.001)
                 .onMoveCommand { dir in
                     switch dir {
                     case .left:
@@ -242,7 +243,7 @@ struct PlayerView: View {
                                             .foregroundStyle(.white.opacity(isScrubberFocused ? 1.0 : 0.85))
                                         Spacer()
                                         if isScrubberFocused {
-                                            Text("◀ ▶ Scrub   ▼ Controls")
+                                            Text("◀ ▶ Scrub   ▼ Controls   ▲ Hide")
                                                 .font(.caption2.weight(.semibold))
                                                 .foregroundStyle(.white.opacity(0.65))
                                             Spacer()
@@ -254,7 +255,8 @@ struct PlayerView: View {
                                 }
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(NoFocusEffectButtonStyle())
+                            .focusEffectDisabled()
                             .focused($focusedControl, equals: .scrubber)
                             .onMoveCommand { dir in
                                 switch dir {
@@ -265,12 +267,15 @@ struct PlayerView: View {
                                 case .down:
                                     commitPendingScrub()
                                     focusedControl = .playPause
-                                default:
+                                case .up:
+                                    hideHUD()
+                                @unknown default:
                                     break
                                 }
                             }
                             .animation(.easeOut(duration: 0.15), value: isScrubberFocused)
                         }
+                        .focusSection()
 
                         // Navigable transport & utility bar (reached by pressing Down from scrubber)
                         HStack(spacing: 18) {
@@ -475,8 +480,9 @@ struct PlayerView: View {
         }
         let asset = AVURLAsset(url: url, options: options)
         let item = AVPlayerItem(asset: asset)
-        // Snappy 4s forward buffer avoids 4K transition stalls while keeping scrubbing smooth
-        item.preferredForwardBufferDuration = 4
+        // 15s forward buffer absorbs brief CDN jitter for uninterrupted 4K/1080p playback
+        item.preferredForwardBufferDuration = 15
+        item.canUseNetworkResourcesForLiveStreamingWhilePaused = true
         if let capBitrate {
             item.preferredPeakBitRate = capBitrate
         }
@@ -734,10 +740,9 @@ struct PlayerView: View {
 
     private func revealHUD(focus target: ControlID = .scrubber) {
         withAnimation(.easeInOut(duration: 0.2)) { showHUD = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            if focusedControl == nil || target != .scrubber {
-                focusedControl = target
-            }
+        focusedControl = target
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+            focusedControl = target
         }
         scheduleHUDAutoHide()
     }
@@ -885,6 +890,13 @@ private struct TrackSelectionSheet: View {
             }
             .navigationTitle("Audio & Subtitles")
         }
+    }
+}
+
+/// Completely invisible button style so tvOS never draws a system white focus overlay.
+private struct NoFocusEffectButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
 

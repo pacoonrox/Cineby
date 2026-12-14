@@ -17,6 +17,8 @@ struct MediaItem: Identifiable, Codable, Hashable {
     let poster: String?
     let background: String?
     let releaseInfo: String?
+    let releaseDate: String?
+    let isUnreleased: Bool?
     let imdbRating: String?
     let description: String?
     let runtime: String?
@@ -26,6 +28,30 @@ struct MediaItem: Identifiable, Codable, Hashable {
     let seasons: [SeasonSummary]?
 
     var isSeries: Bool { type == "series" || type == "tv" }
+
+    var isComingSoon: Bool {
+        if let flag = isUnreleased { return flag }
+        guard let rd = releaseDate, rd.count >= 10 else { return false }
+        return rd > Self.todayISO
+    }
+
+    var formattedReleaseDate: String? {
+        guard let rd = releaseDate, rd.count >= 10 else { return nil }
+        let inFmt = DateFormatter()
+        inFmt.dateFormat = "yyyy-MM-dd"
+        inFmt.locale = Locale(identifier: "en_US_POSIX")
+        guard let date = inFmt.date(from: String(rd.prefix(10))) else { return rd }
+        let outFmt = DateFormatter()
+        outFmt.dateFormat = "MMM d, yyyy"
+        return outFmt.string(from: date)
+    }
+
+    private static var todayISO: String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f.string(from: Date())
+    }
 
     var tmdbNumericId: String {
         let parts = id.split(separator: ":")
@@ -50,11 +76,20 @@ struct EpisodeItem: Identifiable, Codable, Hashable {
     let overview: String
     let still: String?
     let airDate: String
+    let isUnreleased: Bool?
     let runtime: Int
     let rating: String?
 
     var id: String { "S\(season)E\(episode)" }
     var code: String { String(format: "S%02dE%02d", season, episode) }
+    var isComingSoon: Bool {
+        if let flag = isUnreleased { return flag }
+        guard airDate.count >= 10 else { return false }
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return airDate > f.string(from: Date())
+    }
 }
 
 struct ProgressEntry: Identifiable, Codable, Hashable {

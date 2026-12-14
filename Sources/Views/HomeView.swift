@@ -155,6 +155,8 @@ struct HomeView: View {
             poster: entry.poster,
             background: entry.poster,
             releaseInfo: nil,
+            releaseDate: nil,
+            isUnreleased: false,
             imdbRating: nil,
             description: nil,
             runtime: nil,
@@ -195,7 +197,7 @@ private struct HeroBannerView: View {
                     Color(white: 0.08)
                 }
             }
-            .frame(height: 560)
+            .frame(height: 460)
             .frame(maxWidth: .infinity)
             .clipped()
             .overlay(
@@ -251,14 +253,26 @@ private struct HeroBannerView: View {
                 }
 
                 HStack(spacing: 20) {
-                    Button(action: onPlay) {
-                        Label("Play Now", systemImage: "play.fill")
-                            .font(.headline)
-                            .padding(.horizontal, 26)
-                            .padding(.vertical, 14)
+                    if item.isComingSoon {
+                        Label(
+                            item.formattedReleaseDate.map { "Coming \($0)" } ?? "Coming Soon",
+                            systemImage: "calendar.badge.clock"
+                        )
+                        .font(.headline)
+                        .foregroundStyle(.white.opacity(0.9))
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 14)
+                        .background(Color.white.opacity(0.16), in: Capsule())
+                    } else {
+                        Button(action: onPlay) {
+                            Label("Play Now", systemImage: "play.fill")
+                                .font(.headline)
+                                .padding(.horizontal, 26)
+                                .padding(.vertical, 14)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
 
                     Button(action: onDetails) {
                         Label("Details", systemImage: "info.circle")
@@ -267,7 +281,10 @@ private struct HeroBannerView: View {
                             .padding(.vertical, 14)
                     }
                     .buttonStyle(.bordered)
+
+                    Spacer()
                 }
+                .focusSection()
                 .padding(.top, 6)
             }
             .padding(.horizontal, 72)
@@ -375,7 +392,7 @@ private struct ProgressShelfView: View {
                                     name: entry.title.isEmpty ? entry.content_id : entry.title,
                                     tagline: nil, certification: nil, director: nil,
                                     poster: entry.poster, background: entry.poster,
-                                    releaseInfo: nil, imdbRating: nil, description: nil,
+                                    releaseInfo: nil, releaseDate: nil, isUnreleased: false, imdbRating: nil, description: nil,
                                     runtime: nil, genres: nil, cast: nil, recommendations: nil, seasons: nil
                                 )
                                 Task {
@@ -403,6 +420,7 @@ private struct ProgressShelfView: View {
                 .padding(.horizontal, 72)
                 .padding(.vertical, 24)
             }
+            .focusSection()
         }
     }
 }
@@ -427,6 +445,7 @@ struct PosterShelfView: View {
                 .padding(.horizontal, 72)
                 .padding(.vertical, 18)
             }
+            .focusSection()
         }
     }
 }
@@ -442,21 +461,42 @@ struct PosterCardButton: View {
 
     var body: some View {
         Button { onSelect(item) } label: {
-            AsyncImage(url: URL(string: item.poster ?? "")) { phase in
-                if let img = phase.image {
-                    img.resizable().aspectRatio(contentMode: .fill)
-                } else {
-                    ZStack {
-                        Color(white: 0.12)
-                        Text(item.name)
-                            .font(.caption.bold())
-                            .multilineTextAlignment(.center)
-                            .padding(12)
+            ZStack(alignment: .topLeading) {
+                AsyncImage(url: URL(string: item.poster ?? "")) { phase in
+                    if let img = phase.image {
+                        img.resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        ZStack {
+                            Color(white: 0.12)
+                            Text(item.name)
+                                .font(.caption.bold())
+                                .multilineTextAlignment(.center)
+                                .padding(12)
+                        }
                     }
+                }
+                .frame(width: 214, height: 321)
+                .clipped()
+
+                if item.isComingSoon {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("COMING SOON")
+                            .font(.system(size: 11, weight: .heavy))
+                            .tracking(0.6)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.black.opacity(0.76), in: Capsule())
+                    .overlay(
+                        Capsule().strokeBorder(Color(red: 1.0, green: 0.42, blue: 0.25).opacity(0.85), lineWidth: 1)
+                    )
+                    .padding(10)
                 }
             }
             .frame(width: 214, height: 321)
-            .clipped()
         }
         .buttonStyle(InfuseFocusStyle(cornerRadius: 18, scale: 1.07))
         .contextMenu {
@@ -520,6 +560,7 @@ private struct BrandTileStripView: View {
                 .padding(.horizontal, 72)
                 .padding(.vertical, 20)
             }
+            .focusSection()
         }
     }
 }

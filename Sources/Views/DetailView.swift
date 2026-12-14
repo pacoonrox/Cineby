@@ -69,6 +69,17 @@ struct DetailView: View {
 
                         // Infuse metadata pill bar
                         HStack(spacing: 14) {
+                            if meta.isComingSoon {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "calendar.badge.clock")
+                                    Text(meta.formattedReleaseDate.map { "COMING SOON · \($0)" } ?? "COMING SOON")
+                                }
+                                .font(.caption.weight(.heavy))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(Color(red: 0.90, green: 0.30, blue: 0.15).opacity(0.9), in: Capsule())
+                            }
                             if let cert = meta.certification, !cert.isEmpty {
                                 Text(cert)
                                     .font(.caption.weight(.bold))
@@ -121,18 +132,31 @@ struct DetailView: View {
 
                         // Compact Infuse-style Play/Resume + Favorite action row
                         HStack(spacing: 16) {
-                            Button { launchPrimary() } label: {
+                            if meta.isComingSoon {
                                 HStack(spacing: 10) {
-                                    Image(systemName: "play.fill")
+                                    Image(systemName: "clock.fill")
                                         .font(.system(size: 18, weight: .bold))
-                                    Text(primaryButtonTitle)
+                                    Text(meta.formattedReleaseDate.map { "Releases \($0)" } ?? "Not Yet Released")
                                         .font(.system(size: 20, weight: .semibold))
                                 }
+                                .foregroundStyle(.white.opacity(0.75))
                                 .padding(.horizontal, 22)
-                                .padding(.vertical, 10)
+                                .padding(.vertical, 12)
+                                .background(Color.white.opacity(0.14), in: Capsule())
+                            } else {
+                                Button { launchPrimary() } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "play.fill")
+                                            .font(.system(size: 18, weight: .bold))
+                                        Text(primaryButtonTitle)
+                                            .font(.system(size: 20, weight: .semibold))
+                                    }
+                                    .padding(.horizontal, 22)
+                                    .padding(.vertical, 10)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
 
                             Button { toggleFavorite() } label: {
                                 HStack(spacing: 8) {
@@ -209,7 +233,13 @@ struct DetailView: View {
                                                             .padding(.horizontal, 9)
                                                             .padding(.vertical, 3)
                                                             .background(Color.black.opacity(0.65), in: Capsule())
-                                                        if ep.runtime > 0 {
+                                                        if ep.isComingSoon {
+                                                            Text("UPCOMING")
+                                                                .font(.caption2.weight(.heavy))
+                                                                .padding(.horizontal, 8)
+                                                                .padding(.vertical, 3)
+                                                                .background(Color(red: 0.90, green: 0.30, blue: 0.15), in: Capsule())
+                                                        } else if ep.runtime > 0 {
                                                             Text("\(ep.runtime)m")
                                                                 .font(.caption.weight(.medium))
                                                                 .foregroundStyle(.white.opacity(0.88))

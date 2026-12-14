@@ -49,6 +49,8 @@ struct CalendarView: View {
                                     poster: ev.poster,
                                     background: nil,
                                     releaseInfo: String(ev.releaseDate.prefix(4)),
+                                    releaseDate: ev.releaseDate,
+                                    isUnreleased: nil,
                                     imdbRating: nil,
                                     description: ev.label,
                                     runtime: nil,

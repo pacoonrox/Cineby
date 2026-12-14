@@ -18,6 +18,7 @@ struct RootShellView: View {
     @State private var showSplash = true
     @State private var activePlayback: PlaybackLaunchRequest?
     @State private var selectedDetail: MediaItem?
+    @State private var selectedCollection: CollectionBrowseTarget?
 
     var body: some View {
         ZStack {
@@ -34,26 +35,39 @@ struct RootShellView: View {
             TabView(selection: $selectedTab) {
                 HomeView(
                     onSelectItem: { selectedDetail = $0 },
-                    onPlayNow: { activePlayback = $0 }
+                    onPlayNow: { activePlayback = $0 },
+                    onSelectCollection: { selectedCollection = $0 }
                 )
                 .tabItem { Label("Home", systemImage: "house.fill") }
                 .tag(0)
 
+                FavoritesView(onSelectItem: { selectedDetail = $0 })
+                    .tabItem { Label("My List", systemImage: "heart.fill") }
+                    .tag(1)
+
                 DiscoverView(onSelectItem: { selectedDetail = $0 })
                     .tabItem { Label("Discover", systemImage: "sparkles") }
-                    .tag(1)
+                    .tag(2)
 
                 SearchView(onSelectItem: { selectedDetail = $0 })
                     .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                    .tag(2)
+                    .tag(3)
 
                 CalendarView(onSelectItem: { selectedDetail = $0 })
                     .tabItem { Label("Calendar", systemImage: "calendar") }
-                    .tag(3)
-
-                SettingsView()
-                    .tabItem { Label("Settings", systemImage: "gearshape.fill") }
                     .tag(4)
+            }
+            .fullScreenCover(item: $selectedCollection) { target in
+                CollectionBrowseView(
+                    target: target,
+                    onSelectItem: { item in
+                        selectedCollection = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                            selectedDetail = item
+                        }
+                    },
+                    onDismiss: { selectedCollection = nil }
+                )
             }
             .fullScreenCover(item: $selectedDetail) { item in
                 DetailView(

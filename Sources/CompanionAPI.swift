@@ -81,6 +81,39 @@ final class CompanionAPI: ObservableObject {
         return resp.events
     }
 
+    func fetchFavorites() async throws -> [MediaItem] {
+        let resp: FavoritesResponse = try await get("/api/favorites")
+        return resp.items
+    }
+
+    func addFavorite(_ item: MediaItem) async {
+        guard let url = URL(string: "\(baseURLString)/api/favorites") else { return }
+        let payload: [String: Any] = [
+            "profileId": "default",
+            "contentId": item.id,
+            "contentType": item.isSeries ? "series" : "movie",
+            "title": item.name,
+            "poster": item.poster ?? "",
+            "background": item.background ?? "",
+            "releaseInfo": item.releaseInfo ?? "",
+            "imdbRating": item.imdbRating ?? "",
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        _ = try? await session.data(for: req)
+    }
+
+    func removeFavorite(contentId: String) async {
+        let encoded = contentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? contentId
+        guard let url = URL(string: "\(baseURLString)/api/favorites/\(encoded)") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "DELETE"
+        _ = try? await session.data(for: req)
+    }
+
     func fetchProviders() async throws -> [ProviderSummary] {
         let resp: ProvidersResponse = try await get("/api/providers")
         return resp.providers

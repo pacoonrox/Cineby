@@ -105,6 +105,8 @@ struct HomeResponse: Codable {
     let hero: MediaItem?
     let continueWatching: [ProgressEntry]
     let nextUp: [ProgressEntry]
+    let networks: [String]?
+    let studios: [String]?
     let shelves: [CatalogShelf]
 }
 
@@ -129,6 +131,18 @@ struct DetailsResponse: Codable {
     let meta: MediaItem
     let episodes: [EpisodeItem]
     let resume: ProgressEntry?
+    let isFavorite: Bool?
+}
+
+struct FavoritesResponse: Codable {
+    let items: [MediaItem]
+}
+
+struct CollectionBrowseTarget: Identifiable, Hashable {
+    let id = UUID()
+    let kind: String // "network" | "studio"
+    let type: String // "series" | "movie"
+    let name: String
 }
 
 struct StreamOption: Identifiable, Codable, Hashable {

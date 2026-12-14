@@ -4,6 +4,7 @@ struct HomeView: View {
     @EnvironmentObject private var api: CompanionAPI
     let onSelectItem: (MediaItem) -> Void
     let onPlayNow: (PlaybackLaunchRequest) -> Void
+    let onSelectCollection: (CollectionBrowseTarget) -> Void
 
     @State private var home: HomeResponse?
     @State private var isLoading = true
@@ -40,8 +41,37 @@ struct HomeView: View {
                     ProgressShelfView(title: "Next Up", entries: nextUp, onPlay: launchProgress)
                 }
 
+                // What's Hot (top trending movies & shows)
+                if let whatsHot = home?.shelves.first(where: { $0.id == "whats_hot" }) {
+                    PosterShelfView(title: whatsHot.title, items: whatsHot.items, onSelect: onSelectItem)
+                }
+
+                // Clickable Networks strip (thumb right through every network, click into its catalog)
+                if let networks = home?.networks, !networks.isEmpty {
+                    BrandTileStripView(
+                        title: "Networks",
+                        names: networks,
+                        accent: Color(red: 0.14, green: 0.18, blue: 0.28),
+                        onSelect: { name in
+                            onSelectCollection(CollectionBrowseTarget(kind: "network", type: "series", name: name))
+                        }
+                    )
+                }
+
+                // Clickable Studios strip
+                if let studios = home?.studios, !studios.isEmpty {
+                    BrandTileStripView(
+                        title: "Studios",
+                        names: studios,
+                        accent: Color(red: 0.20, green: 0.14, blue: 0.22),
+                        onSelect: { name in
+                            onSelectCollection(CollectionBrowseTarget(kind: "studio", type: "movie", name: name))
+                        }
+                    )
+                }
+
                 if let shelves = home?.shelves {
-                    ForEach(shelves) { shelf in
+                    ForEach(shelves.filter { $0.id != "whats_hot" }) { shelf in
                         PosterShelfView(title: shelf.title, items: shelf.items, onSelect: onSelectItem)
                     }
                 }
@@ -310,5 +340,50 @@ struct PosterCardButton: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.card)
+    }
+}
+
+private struct BrandTileStripView: View {
+    let title: String
+    let names: [String]
+    let accent: Color
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(title)
+                .font(.title3.weight(.bold))
+                .padding(.horizontal, 72)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 24) {
+                    ForEach(names, id: \.self) { name in
+                        Button { onSelect(name) } label: {
+                            ZStack {
+                                LinearGradient(
+                                    colors: [accent.opacity(0.95), Color(white: 0.10)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                                Text(name)
+                                    .font(.headline.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 18)
+                            }
+                            .frame(width: 260, height: 118)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.card)
+                    }
+                }
+                .padding(.horizontal, 72)
+                .padding(.vertical, 14)
+            }
+        }
     }
 }

@@ -11,6 +11,7 @@ struct DetailView: View {
     @State private var selectedSeason: Int = 1
     @State private var episodes: [EpisodeItem] = []
     @State private var isLoadingSeason = false
+    @State private var isFavorite = false
 
     private var meta: MediaItem { details?.meta ?? item }
 
@@ -118,7 +119,7 @@ struct DetailView: View {
                                 .foregroundStyle(.white.opacity(0.58))
                         }
 
-                        // Compact Infuse-style Play/Resume action row
+                        // Compact Infuse-style Play/Resume + Favorite action row
                         HStack(spacing: 16) {
                             Button { launchPrimary() } label: {
                                 HStack(spacing: 10) {
@@ -132,6 +133,18 @@ struct DetailView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
+
+                            Button { toggleFavorite() } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: isFavorite ? "heart.fill" : "heart")
+                                        .foregroundStyle(isFavorite ? Color(red: 1.0, green: 0.25, blue: 0.30) : .white)
+                                    Text(isFavorite ? "In My List" : "My List")
+                                        .font(.system(size: 18, weight: .medium))
+                                }
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 10)
+                            }
+                            .buttonStyle(.bordered)
 
                             Button(action: onDismiss) {
                                 Text("Back")
@@ -304,10 +317,23 @@ struct DetailView: View {
         if let resp = try? await api.fetchDetails(type: type, id: item.id) {
             details = resp
             episodes = resp.episodes
+            isFavorite = resp.isFavorite ?? false
             if let s = resp.resume?.season, s > 0 {
                 selectedSeason = s
             } else if let first = resp.meta.seasons?.first?.seasonNumber {
                 selectedSeason = first
+            }
+        }
+    }
+
+    private func toggleFavorite() {
+        let next = !isFavorite
+        isFavorite = next
+        Task {
+            if next {
+                await api.addFavorite(meta)
+            } else {
+                await api.removeFavorite(contentId: meta.id)
             }
         }
     }

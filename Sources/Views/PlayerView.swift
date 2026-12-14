@@ -3,7 +3,7 @@ import AVFoundation
 
 struct PlayerView: View {
     enum ControlID: Hashable {
-        case back10, playPause, fwd10, nextEpisode, tracks, switchServer
+        case scrubber, back10, playPause, fwd10, nextEpisode, tracks, switchServer
     }
 
     @EnvironmentObject private var api: CompanionAPI
@@ -24,6 +24,10 @@ struct PlayerView: View {
 
     @State private var currentTime: Double = 0
     @State private var duration: Double = 0
+    @State private var scrubPreviewTime: Double?
+    @State private var lastScrubTick: Date = .distantPast
+    @State private var scrubStreak: Int = 0
+    @State private var scrubCommitTask: Task<Void, Never>?
     @State private var audioOptions: [AVMediaSelectionOption] = []
     @State private var subtitleOptions: [AVMediaSelectionOption] = []
     @State private var selectedAudioName = "Default"
@@ -54,6 +58,10 @@ struct PlayerView: View {
         return "\(srv) · \(q)"
     }
 
+    private var displayedTime: Double {
+        scrubPreviewTime ?? currentTime
+    }
+
     private var showNextEpisodePrompt: Bool {
         activeRequest.mediaType == "series" && duration > 120 && (duration - currentTime) <= 35 && (duration - currentTime) > 1
     }
@@ -69,17 +77,29 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
             }
 
-            // Invisible wake button when HUD is hidden so tapping Select or directional pad wakes controls cleanly
+            // Invisible wake button when HUD is hidden:
+            // Left/Right wakes on scrubber & scrubs immediately; Down wakes on controls; Select/Up wakes on scrubber.
             if !showHUD && !isPreparing && errorText == nil {
                 Button {
-                    revealHUD()
+                    revealHUD(focus: .scrubber)
                 } label: {
                     Color.clear
                 }
                 .buttonStyle(.plain)
                 .ignoresSafeArea()
-                .onMoveCommand { _ in
-                    revealHUD()
+                .onMoveCommand { dir in
+                    switch dir {
+                    case .left:
+                        revealHUD(focus: .scrubber)
+                        stepScrub(direction: -1)
+                    case .right:
+                        revealHUD(focus: .scrubber)
+                        stepScrub(direction: 1)
+                    case .down:
+                        revealHUD(focus: .playPause)
+                    default:
+                        revealHUD(focus: .scrubber)
+                    }
                 }
             }
 
@@ -158,38 +178,101 @@ struct PlayerView: View {
 
                     Spacer()
 
-                    // Bottom Netflix-style progress bar & navigable controls
+                    // Bottom Netflix-style focusable scrubber bar & navigable controls
                     VStack(spacing: 18) {
-                        VStack(spacing: 8) {
-                            GeometryReader { geo in
-                                let pct = duration > 0 ? min(1, max(0, currentTime / duration)) : 0
-                                ZStack(alignment: .leading) {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.24))
-                                        .frame(height: 6)
-                                    Capsule()
-                                        .fill(Color(red: 0.90, green: 0.08, blue: 0.14))
-                                        .frame(width: geo.size.width * pct, height: 6)
-                                    Circle()
-                                        .fill(.white)
-                                        .frame(width: 14, height: 14)
-                                        .offset(x: max(0, geo.size.width * pct - 7))
+                        VStack(spacing: 10) {
+                            let isScrubberFocused = focusedControl == .scrubber
+                            let activeTime = displayedTime
+                            let pct = duration > 0 ? min(1, max(0, activeTime / duration)) : 0
+
+                            Button {
+                                if scrubPreviewTime != nil {
+                                    commitPendingScrub()
+                                } else {
+                                    togglePlayPause()
+                                }
+                            } label: {
+                                VStack(spacing: 8) {
+                                    GeometryReader { geo in
+                                        let thumbX = max(0, min(geo.size.width, geo.size.width * pct))
+                                        ZStack(alignment: .leading) {
+                                            // Floating timestamp bubble when focused/scrubbing
+                                            if isScrubberFocused {
+                                                Text(formatTime(activeTime))
+                                                    .font(.caption.monospacedDigit().weight(.bold))
+                                                    .foregroundStyle(.black)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 4)
+                                                    .background(.white, in: Capsule())
+                                                    .shadow(color: .black.opacity(0.45), radius: 6)
+                                                    .position(
+                                                        x: min(max(36, thumbX), max(36, geo.size.width - 36)),
+                                                        y: -14
+                                                    )
+                                            }
+
+                                            Capsule()
+                                                .fill(Color.white.opacity(isScrubberFocused ? 0.34 : 0.22))
+                                                .frame(height: isScrubberFocused ? 10 : 6)
+
+                                            Capsule()
+                                                .fill(Color(red: 0.90, green: 0.08, blue: 0.14))
+                                                .frame(width: max(0, thumbX), height: isScrubberFocused ? 10 : 6)
+
+                                            Circle()
+                                                .fill(.white)
+                                                .frame(
+                                                    width: isScrubberFocused ? 22 : 14,
+                                                    height: isScrubberFocused ? 22 : 14
+                                                )
+                                                .shadow(
+                                                    color: .black.opacity(isScrubberFocused ? 0.6 : 0.3),
+                                                    radius: isScrubberFocused ? 8 : 3
+                                                )
+                                                .offset(x: max(0, thumbX - (isScrubberFocused ? 11 : 7)))
+                                        }
+                                        .frame(maxHeight: .infinity, alignment: .center)
+                                    }
+                                    .frame(height: 26)
+                                    .padding(.top, 24)
+
+                                    HStack {
+                                        Text(formatTime(activeTime))
+                                            .font(.caption.monospacedDigit().weight(isScrubberFocused ? .bold : .regular))
+                                            .foregroundStyle(.white.opacity(isScrubberFocused ? 1.0 : 0.85))
+                                        Spacer()
+                                        if isScrubberFocused {
+                                            Text("◀ ▶ Scrub   ▼ Controls")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(.white.opacity(0.65))
+                                            Spacer()
+                                        }
+                                        Text(duration > 0 ? "-\(formatTime(max(0, duration - activeTime)))" : "--:--")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.white.opacity(0.72))
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .focused($focusedControl, equals: .scrubber)
+                            .onMoveCommand { dir in
+                                switch dir {
+                                case .left:
+                                    stepScrub(direction: -1)
+                                case .right:
+                                    stepScrub(direction: 1)
+                                case .down:
+                                    commitPendingScrub()
+                                    focusedControl = .playPause
+                                default:
+                                    break
                                 }
                             }
-                            .frame(height: 14)
-
-                            HStack {
-                                Text(formatTime(currentTime))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.85))
-                                Spacer()
-                                Text(duration > 0 ? "-\(formatTime(max(0, duration - currentTime)))" : "--:--")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.72))
-                            }
+                            .animation(.easeOut(duration: 0.15), value: isScrubberFocused)
                         }
 
-                        // Navigable transport & utility bar
+                        // Navigable transport & utility bar (reached by pressing Down from scrubber)
                         HStack(spacing: 18) {
                             Button { seekBy(-10) } label: {
                                 Label("10s", systemImage: "gobackward.10")
@@ -247,8 +330,8 @@ struct PlayerView: View {
                             }
                         }
                         .focusSection()
-                        .defaultFocus($focusedControl, .playPause)
                     }
+                    .defaultFocus($focusedControl, .scrubber)
                     .padding(.horizontal, 68)
                     .padding(.top, 36)
                     .padding(.bottom, 48)
@@ -601,17 +684,66 @@ struct PlayerView: View {
         loadStream(at: currentIndex)
     }
 
-    private func revealHUD() {
+    private func stepScrub(direction: Double) {
+        let now = Date()
+        if now.timeIntervalSince(lastScrubTick) < 0.45 {
+            scrubStreak = min(scrubStreak + 1, 20)
+        } else {
+            scrubStreak = 0
+        }
+        lastScrubTick = now
+
+        // Smooth acceleration when holding Left/Right: 10s -> 15s -> 30s -> 60s
+        let step: Double
+        switch scrubStreak {
+        case 0...2: step = 10
+        case 3...6: step = 15
+        case 7...12: step = 30
+        default: step = 60
+        }
+
+        let base = scrubPreviewTime ?? currentTime
+        let maxTime = duration > 0 ? max(0, duration - 1) : max(0, base + step)
+        let target = max(0, min(maxTime, base + direction * step))
+        scrubPreviewTime = target
+        scheduleHUDAutoHide()
+
+        scrubCommitTask?.cancel()
+        scrubCommitTask = Task {
+            try? await Task.sleep(for: .milliseconds(260))
+            guard !Task.isCancelled else { return }
+            commitPendingScrub()
+        }
+    }
+
+    private func commitPendingScrub() {
+        scrubCommitTask?.cancel()
+        scrubCommitTask = nil
+        guard let target = scrubPreviewTime, let player else { return }
+        scrubPreviewTime = nil
+        scrubStreak = 0
+        currentTime = target
+        lastKnownPosition = target
+        player.seek(
+            to: CMTime(seconds: target, preferredTimescale: 600),
+            toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600),
+            toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)
+        )
+        scheduleHUDAutoHide()
+    }
+
+    private func revealHUD(focus target: ControlID = .scrubber) {
         withAnimation(.easeInOut(duration: 0.2)) { showHUD = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            if focusedControl == nil {
-                focusedControl = .playPause
+            if focusedControl == nil || target != .scrubber {
+                focusedControl = target
             }
         }
         scheduleHUDAutoHide()
     }
 
     private func hideHUD() {
+        commitPendingScrub()
         hudHideTask?.cancel()
         focusedControl = nil
         withAnimation(.easeOut(duration: 0.25)) { showHUD = false }
@@ -666,6 +798,8 @@ struct PlayerView: View {
         hudHideTask?.cancel()
         probeGuardTask?.cancel()
         stallGuardTask?.cancel()
+        scrubCommitTask?.cancel()
+        scrubPreviewTime = nil
         if let obs = timeObserver, let p = player {
             p.removeTimeObserver(obs)
         }

@@ -26,6 +26,18 @@ struct DetailView: View {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
+    private var watchedEpisodeKeys: Set<String> {
+        let rows = details?.seriesProgress?.episodes ?? []
+        var keys: Set<String> = []
+        for r in rows {
+            let isDone = (r.completed ?? 0) != 0 || (r.duration_sec > 0 && r.position_sec / r.duration_sec >= 0.9)
+            if isDone {
+                keys.insert("S\(r.season)E\(r.episode)")
+            }
+        }
+        return keys
+    }
+
     private var activeResumeEpisode: EpisodeItem? {
         guard meta.isSeries else { return nil }
         let s = initialSeason ?? details?.resume?.season ?? 0
@@ -146,10 +158,10 @@ struct DetailView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 10) {
                                     Text(ep.code)
-                                        .font(.caption.weight(.heavy))
+                                        .font(.caption.weight(.bold))
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 3)
-                                        .background(Color(red: 0.56, green: 0.24, blue: 0.92).opacity(0.85), in: Capsule())
+                                        .background(Color.white.opacity(0.18), in: Capsule())
                                     Text(ep.title)
                                         .font(.headline.weight(.bold))
                                         .foregroundStyle(.white)
@@ -205,15 +217,11 @@ struct DetailView: View {
                                 } label: {
                                     HStack(spacing: 10) {
                                         Image(systemName: "play.fill")
-                                            .font(.system(size: 18, weight: .bold))
+                                            .font(.system(size: 16, weight: .bold))
                                         Text(primaryButtonTitle)
-                                            .font(.system(size: 20, weight: .semibold))
                                     }
-                                    .padding(.horizontal, 22)
-                                    .padding(.vertical, 10)
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
+                                .buttonStyle(VividPillButtonStyle(isSelected: true))
                                 .confirmationDialog(
                                     "Would you like to resume or start from the beginning?",
                                     isPresented: $showResumePrompt,
@@ -232,22 +240,15 @@ struct DetailView: View {
                             Button { toggleFavorite() } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: isFavorite ? "heart.fill" : "heart")
-                                        .foregroundStyle(isFavorite ? Color(red: 1.0, green: 0.25, blue: 0.30) : .white)
                                     Text(isFavorite ? "In My List" : "My List")
-                                        .font(.system(size: 18, weight: .medium))
                                 }
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 10)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(VividPillButtonStyle(isSelected: isFavorite))
 
                             Button(action: onDismiss) {
                                 Text("Back")
-                                    .font(.system(size: 18, weight: .medium))
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 10)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(VividPillButtonStyle(isSelected: false))
                         }
                         .padding(.top, 8)
                     }
@@ -265,8 +266,7 @@ struct DetailView: View {
                                         selectedSeason = s.seasonNumber
                                         Task { await loadSeason(s.seasonNumber) }
                                     }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(selectedSeason == s.seasonNumber ? Color(red: 0.90, green: 0.08, blue: 0.14) : Color.white.opacity(0.12))
+                                    .buttonStyle(VividPillButtonStyle(isSelected: selectedSeason == s.seasonNumber))
                                 }
                             }
                             .padding(.horizontal, 80)
@@ -280,9 +280,10 @@ struct DetailView: View {
                                     LazyHStack(spacing: 28) {
                                         ForEach(episodes) { ep in
                                             let isCurrentEp = (activeResumeEpisode?.id == ep.id)
+                                            let isWatched = watchedEpisodeKeys.contains(ep.id)
                                             VStack(alignment: .leading, spacing: 12) {
                                                 Button { launchEpisode(ep) } label: {
-                                                    ZStack(alignment: .bottomLeading) {
+                                                    ZStack {
                                                         AsyncImage(url: URL(string: ep.still ?? meta.background ?? "")) { phase in
                                                             if let img = phase.image {
                                                                 img.resizable().aspectRatio(contentMode: .fill)
@@ -300,42 +301,75 @@ struct DetailView: View {
                                                             )
                                                         )
 
-                                                        HStack(spacing: 10) {
-                                                            Text(ep.code)
-                                                                .font(.caption.weight(.bold))
-                                                                .padding(.horizontal, 9)
-                                                                .padding(.vertical, 3)
-                                                                .background(
-                                                                    isCurrentEp
-                                                                        ? Color(red: 0.56, green: 0.24, blue: 0.92)
-                                                                        : Color.black.opacity(0.65),
-                                                                    in: Capsule()
-                                                                )
-                                                            if isCurrentEp {
-                                                                Text("CURRENT")
-                                                                    .font(.caption2.weight(.heavy))
-                                                                    .padding(.horizontal, 8)
-                                                                    .padding(.vertical, 3)
-                                                                    .background(Color(red: 0.95, green: 0.18, blue: 0.36), in: Capsule())
-                                                            } else if ep.isComingSoon {
-                                                                Text("UPCOMING")
-                                                                    .font(.caption2.weight(.heavy))
-                                                                    .padding(.horizontal, 8)
-                                                                    .padding(.vertical, 3)
-                                                                    .background(Color(red: 0.90, green: 0.30, blue: 0.15), in: Capsule())
-                                                            } else if ep.runtime > 0 {
-                                                                Text("\(ep.runtime)m")
-                                                                    .font(.caption.weight(.medium))
-                                                                    .foregroundStyle(.white.opacity(0.88))
+                                                        // Top-left CURRENT badge & top-right white watched checkmark
+                                                        VStack {
+                                                            HStack {
+                                                                if isCurrentEp {
+                                                                    Text("CURRENT")
+                                                                        .font(.system(size: 11, weight: .heavy))
+                                                                        .tracking(0.8)
+                                                                        .foregroundStyle(Color(red: 0.06, green: 0.07, blue: 0.10))
+                                                                        .padding(.horizontal, 10)
+                                                                        .padding(.vertical, 4)
+                                                                        .background(Color.white.opacity(0.92), in: Capsule())
+                                                                }
+                                                                Spacer()
+                                                                if isWatched {
+                                                                    Image(systemName: "checkmark.circle.fill")
+                                                                        .font(.system(size: 24, weight: .semibold))
+                                                                        .foregroundStyle(.white)
+                                                                        .shadow(color: .black.opacity(0.7), radius: 5)
+                                                                }
                                                             }
+                                                            .padding(14)
+
                                                             Spacer()
-                                                            if let r = ep.rating, !r.isEmpty {
-                                                                Label(r, systemImage: "star.fill")
-                                                                    .font(.caption.weight(.semibold))
-                                                                    .foregroundStyle(.yellow)
+
+                                                            // Bottom row: S01E01 + runtime + single-line star rating
+                                                            HStack(spacing: 10) {
+                                                                Text(ep.code)
+                                                                    .font(.caption.weight(.bold))
+                                                                    .foregroundStyle(.white)
+                                                                    .padding(.horizontal, 10)
+                                                                    .padding(.vertical, 4)
+                                                                    .background(Color.black.opacity(0.68), in: Capsule())
+                                                                    .overlay(
+                                                                        Capsule().strokeBorder(Color.white.opacity(isCurrentEp ? 0.65 : 0.2), lineWidth: 1)
+                                                                    )
+                                                                    .fixedSize(horizontal: true, vertical: false)
+
+                                                                if ep.isComingSoon {
+                                                                    Text("UPCOMING")
+                                                                        .font(.caption2.weight(.heavy))
+                                                                        .foregroundStyle(.white)
+                                                                        .padding(.horizontal, 8)
+                                                                        .padding(.vertical, 4)
+                                                                        .background(Color.black.opacity(0.72), in: Capsule())
+                                                                        .fixedSize(horizontal: true, vertical: false)
+                                                                } else if ep.runtime > 0 {
+                                                                    Text("\(ep.runtime)m")
+                                                                        .font(.caption.weight(.medium))
+                                                                        .foregroundStyle(.white.opacity(0.88))
+                                                                        .fixedSize(horizontal: true, vertical: false)
+                                                                }
+
+                                                                Spacer(minLength: 8)
+
+                                                                if let r = ep.rating, !r.isEmpty {
+                                                                    HStack(spacing: 4) {
+                                                                        Image(systemName: "star.fill")
+                                                                            .font(.caption2)
+                                                                            .foregroundStyle(.yellow)
+                                                                        Text(r)
+                                                                            .font(.caption.weight(.semibold))
+                                                                            .foregroundStyle(.white)
+                                                                    }
+                                                                    .lineLimit(1)
+                                                                    .fixedSize(horizontal: true, vertical: false)
+                                                                }
                                                             }
+                                                            .padding(14)
                                                         }
-                                                        .padding(14)
                                                     }
                                                     .frame(width: 390, height: 219)
                                                 }

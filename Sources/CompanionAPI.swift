@@ -58,9 +58,12 @@ final class CompanionAPI: ObservableObject {
     }
 
     func fetchDiscoverItems(
-        kind: String,
-        type: String,
-        name: String,
+        kind: String = "discover",
+        type: String = "movie",
+        name: String = "",
+        network: String = "",
+        studio: String = "",
+        genres: [String] = [],
         sortBy: String = "popularity.desc",
         minRating: Double = 0,
         minVotes: Int = 0
@@ -68,9 +71,13 @@ final class CompanionAPI: ObservableObject {
         var q: [URLQueryItem] = [
             URLQueryItem(name: "kind", value: kind),
             URLQueryItem(name: "type", value: type),
-            URLQueryItem(name: "name", value: name),
             URLQueryItem(name: "sortBy", value: sortBy),
         ]
+        if !name.isEmpty { q.append(URLQueryItem(name: "name", value: name)) }
+        if !network.isEmpty && network != "Any" { q.append(URLQueryItem(name: "network", value: network)) }
+        if !studio.isEmpty && studio != "Any" { q.append(URLQueryItem(name: "studio", value: studio)) }
+        let cleanGenres = genres.filter { !$0.isEmpty && $0 != "All" }
+        if !cleanGenres.isEmpty { q.append(URLQueryItem(name: "genres", value: cleanGenres.joined(separator: ","))) }
         if minRating > 0 { q.append(URLQueryItem(name: "minRating", value: String(minRating))) }
         if minVotes > 0 { q.append(URLQueryItem(name: "minVotes", value: String(minVotes))) }
         let resp: DiscoverItemsResponse = try await get("/api/discover/items", query: q)
@@ -81,13 +88,14 @@ final class CompanionAPI: ObservableObject {
         query: String,
         minRating: Double = 0,
         minVotes: Int = 0,
-        genre: String = "",
+        genres: [String] = [],
         sortBy: String = "relevance"
     ) async throws -> SearchResponse {
         var q: [URLQueryItem] = [URLQueryItem(name: "q", value: query)]
         if minRating > 0 { q.append(URLQueryItem(name: "minRating", value: String(minRating))) }
         if minVotes > 0 { q.append(URLQueryItem(name: "minVotes", value: String(minVotes))) }
-        if !genre.isEmpty && genre != "All" { q.append(URLQueryItem(name: "genre", value: genre)) }
+        let cleanGenres = genres.filter { !$0.isEmpty && $0 != "All" }
+        if !cleanGenres.isEmpty { q.append(URLQueryItem(name: "genres", value: cleanGenres.joined(separator: ","))) }
         if sortBy != "relevance" { q.append(URLQueryItem(name: "sortBy", value: sortBy)) }
         return try await get("/api/search", query: q)
     }

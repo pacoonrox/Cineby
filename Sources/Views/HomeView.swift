@@ -247,16 +247,7 @@ private struct HeroBannerView: View {
                     Text("FEATURED TONIGHT")
                         .font(.system(size: 12, weight: .heavy))
                         .tracking(1.8)
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 1.0, green: 0.34, blue: 0.48),
-                                    Color(red: 0.72, green: 0.48, blue: 1.0),
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
+                        .foregroundStyle(.white.opacity(0.75))
 
                     if let year = item.releaseInfo, !year.isEmpty {
                         Text("·  \(year)")
@@ -388,7 +379,7 @@ private struct ProgressShelfView: View {
                                             ZStack(alignment: .leading) {
                                                 Capsule().fill(Color.white.opacity(0.26))
                                                 Capsule()
-                                                    .fill(Color(red: 0.95, green: 0.12, blue: 0.18))
+                                                    .fill(Color.white.opacity(0.92))
                                                     .frame(width: max(8, geo.size.width * entry.progressFraction))
                                             }
                                         }

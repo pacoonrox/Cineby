@@ -8,8 +8,9 @@ struct SearchView: View {
     @State private var mediaFilter = "All" // All | Movies | TV Shows
     @State private var minRating: Double = 0
     @State private var minVotes: Int = 0
-    @State private var selectedGenre = "All"
+    @State private var selectedGenres: Set<String> = []
     @State private var sortBy = "relevance"
+    @State private var showGenrePicker = false
 
     @State private var movies: [MediaItem] = []
     @State private var series: [MediaItem] = []
@@ -30,7 +31,7 @@ struct SearchView: View {
         ("Most Voted", "votes"),
         ("Newest", "newest"),
     ]
-    private let quickGenres = ["All", "Action", "Comedy", "Drama", "Sci-Fi", "Thriller", "Horror", "Animation", "Crime", "Mystery"]
+    private let allGenres = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Fantasy", "Horror", "Mystery", "Romance", "Sci-Fi", "Thriller"]
 
     private var filteredMovies: [MediaItem] {
         mediaFilter == "TV Shows" ? [] : movies
@@ -40,87 +41,136 @@ struct SearchView: View {
         mediaFilter == "Movies" ? [] : series
     }
 
+    private var ratingLabel: String {
+        ratingOptions.first(where: { $0.value == minRating })?.label ?? "Any ★"
+    }
+
+    private var votesLabel: String {
+        voteOptions.first(where: { $0.value == minVotes })?.label ?? "Any Votes"
+    }
+
+    private var sortLabel: String {
+        sortOptions.first(where: { $0.value == sortBy })?.label ?? "Best Match"
+    }
+
+    private var genreButtonLabel: String {
+        if selectedGenres.isEmpty { return "Genres: All" }
+        if selectedGenres.count == 1, let only = selectedGenres.first { return "Genre: \(only)" }
+        return "Genres (\(selectedGenres.count))"
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 26) {
-                    // Polished Vivid Filter Strip
-                    VStack(alignment: .leading, spacing: 14) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 24) {
+                    // Clean, combinable Dropdown Filter Bar
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            Menu {
                                 ForEach(mediaTypes, id: \.self) { t in
-                                    Button(t) {
+                                    Button {
                                         mediaFilter = t
+                                    } label: {
+                                        Label(t, systemImage: mediaFilter == t ? "checkmark" : "film")
                                     }
-                                    .buttonStyle(VividPillButtonStyle(isSelected: mediaFilter == t))
                                 }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text("Type: \(mediaFilter)")
+                                    Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                                }
+                            }
+                            .buttonStyle(VividPillButtonStyle(isSelected: mediaFilter != "All"))
 
-                                Divider()
-                                    .frame(height: 26)
-                                    .background(Color.white.opacity(0.25))
-                                    .padding(.horizontal, 4)
+                            Button {
+                                showGenrePicker = true
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(genreButtonLabel)
+                                    Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                                }
+                            }
+                            .buttonStyle(VividPillButtonStyle(isSelected: !selectedGenres.isEmpty))
 
+                            Menu {
                                 ForEach(ratingOptions, id: \.value) { opt in
-                                    Button(opt.label) {
+                                    Button {
                                         minRating = opt.value
                                         triggerSearch()
+                                    } label: {
+                                        Label(opt.label, systemImage: minRating == opt.value ? "checkmark" : "star")
                                     }
-                                    .buttonStyle(VividPillButtonStyle(isSelected: minRating == opt.value))
                                 }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(ratingLabel)
+                                    Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                                }
+                            }
+                            .buttonStyle(VividPillButtonStyle(isSelected: minRating > 0))
 
-                                Divider()
-                                    .frame(height: 26)
-                                    .background(Color.white.opacity(0.25))
-                                    .padding(.horizontal, 4)
-
+                            Menu {
                                 ForEach(voteOptions, id: \.value) { opt in
-                                    Button(opt.label) {
+                                    Button {
                                         minVotes = opt.value
                                         triggerSearch()
+                                    } label: {
+                                        Label(opt.label, systemImage: minVotes == opt.value ? "checkmark" : "person.2")
                                     }
-                                    .buttonStyle(VividPillButtonStyle(isSelected: minVotes == opt.value))
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(votesLabel)
+                                    Image(systemName: "chevron.down").font(.caption.weight(.bold))
                                 }
                             }
-                            .padding(.horizontal, 72)
-                            .padding(.vertical, 6)
-                        }
-                        .focusSection()
+                            .buttonStyle(VividPillButtonStyle(isSelected: minVotes > 0))
 
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 14) {
-                                Text("SORT")
-                                    .font(.caption.weight(.heavy))
-                                    .tracking(1.4)
-                                    .foregroundStyle(.white.opacity(0.55))
-
+                            Menu {
                                 ForEach(sortOptions, id: \.value) { opt in
-                                    Button(opt.label) {
+                                    Button {
                                         sortBy = opt.value
                                         triggerSearch()
+                                    } label: {
+                                        Label(opt.label, systemImage: sortBy == opt.value ? "checkmark" : "arrow.up.arrow.down")
                                     }
-                                    .buttonStyle(VividPillButtonStyle(isSelected: sortBy == opt.value))
                                 }
-
-                                Divider()
-                                    .frame(height: 26)
-                                    .background(Color.white.opacity(0.25))
-                                    .padding(.horizontal, 4)
-
-                                Text("GENRE")
-                                    .font(.caption.weight(.heavy))
-                                    .tracking(1.4)
-                                    .foregroundStyle(.white.opacity(0.55))
-
-                                ForEach(quickGenres, id: \.self) { g in
-                                    Button(g) {
-                                        selectedGenre = g
-                                        triggerSearch()
-                                    }
-                                    .buttonStyle(VividPillButtonStyle(isSelected: selectedGenre == g))
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text("Sort: \(sortLabel)")
+                                    Image(systemName: "chevron.down").font(.caption.weight(.bold))
                                 }
                             }
+                            .buttonStyle(VividPillButtonStyle(isSelected: sortBy != "relevance"))
+                        }
+                        .padding(.horizontal, 72)
+                        .padding(.vertical, 8)
+                    }
+                    .focusSection()
+
+                    if !selectedGenres.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 12) {
+                                ForEach(selectedGenres.sorted(), id: \.self) { g in
+                                    Button {
+                                        selectedGenres.remove(g)
+                                        triggerSearch()
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Text(g)
+                                            Image(systemName: "xmark").font(.caption2.weight(.bold))
+                                        }
+                                    }
+                                    .buttonStyle(VividPillButtonStyle(isSelected: true))
+                                }
+                                Button("Clear Genres") {
+                                    selectedGenres.removeAll()
+                                    triggerSearch()
+                                }
+                                .buttonStyle(VividPillButtonStyle(isSelected: false))
+                            }
                             .padding(.horizontal, 72)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 4)
                         }
                         .focusSection()
                     }
@@ -141,7 +191,7 @@ struct SearchView: View {
                             )
                             .padding(.top, 12)
                         } else {
-                            Text("Search movies and TV shows — refine by rating, votes, genre, or sort order.")
+                            Text("Search movies and TV shows — combine genre, rating, votes, and sort filters.")
                                 .font(.title3)
                                 .foregroundStyle(.white.opacity(0.72))
                                 .frame(maxWidth: .infinity)
@@ -151,7 +201,7 @@ struct SearchView: View {
                         VStack(spacing: 12) {
                             Text("No matches for \"\(query)\"")
                                 .font(.title3.bold())
-                            Text("Try broadening your rating, votes, or genre filter.")
+                            Text("Try broadening your rating, votes, or genre filters.")
                                 .foregroundStyle(.white.opacity(0.68))
                         }
                         .frame(maxWidth: .infinity)
@@ -171,6 +221,13 @@ struct SearchView: View {
             .searchable(text: $query, prompt: "Search movies, TV shows…")
             .onChange(of: query) { _, _ in
                 triggerSearch()
+            }
+            .sheet(isPresented: $showGenrePicker, onDismiss: { triggerSearch() }) {
+                MultiGenrePickerSheet(
+                    title: "Filter by Genres (Combinable)",
+                    allGenres: allGenres,
+                    selectedGenres: $selectedGenres
+                )
             }
             .task {
                 if trendingFallback.isEmpty, let home = try? await api.fetchHome() {
@@ -196,7 +253,7 @@ struct SearchView: View {
                 query: trimmed,
                 minRating: minRating,
                 minVotes: minVotes,
-                genre: selectedGenre,
+                genres: Array(selectedGenres),
                 sortBy: sortBy
             ) {
                 movies = resp.movies

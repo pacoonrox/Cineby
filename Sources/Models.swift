@@ -164,10 +164,15 @@ struct SearchResponse: Codable {
     let series: [MediaItem]
 }
 
+struct SeriesProgressSummary: Codable {
+    let episodes: [ProgressEntry]?
+}
+
 struct DetailsResponse: Codable {
     let meta: MediaItem
     let episodes: [EpisodeItem]
     let resume: ProgressEntry?
+    let seriesProgress: SeriesProgressSummary?
     let isFavorite: Bool?
 }
 

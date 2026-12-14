@@ -68,18 +68,9 @@ private struct VividPillWrapper: View {
                     if isFocused {
                         Capsule().fill(Color.white)
                     } else if isSelected {
-                        Capsule().fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.95, green: 0.18, blue: 0.36),
-                                    Color(red: 0.56, green: 0.24, blue: 0.92),
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
+                        Capsule().fill(Color.white.opacity(0.28))
                     } else {
-                        Capsule().fill(Color.white.opacity(0.14))
+                        Capsule().fill(Color.white.opacity(0.11))
                     }
                 }
             )
@@ -88,8 +79,8 @@ private struct VividPillWrapper: View {
                     .strokeBorder(
                         isFocused
                             ? Color.white
-                            : (isSelected ? Color.white.opacity(0.35) : Color.white.opacity(0.22)),
-                        lineWidth: isFocused ? 2 : 1
+                            : (isSelected ? Color.white.opacity(0.75) : Color.white.opacity(0.20)),
+                        lineWidth: isFocused ? 2 : (isSelected ? 1.5 : 1)
                     )
             )
             .shadow(color: .black.opacity(isFocused ? 0.5 : 0.2), radius: isFocused ? 14 : 4, y: isFocused ? 6 : 2)

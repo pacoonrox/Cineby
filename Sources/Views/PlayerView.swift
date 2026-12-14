@@ -199,16 +199,7 @@ struct PlayerView: View {
                                         .frame(height: isScrubberFocused ? 10 : 6)
 
                                     Capsule()
-                                        .fill(
-                                            LinearGradient(
-                                                colors: [
-                                                    Color(red: 0.96, green: 0.20, blue: 0.36),
-                                                    Color(red: 0.56, green: 0.28, blue: 0.94),
-                                                ],
-                                                startPoint: .leading,
-                                                endPoint: .trailing
-                                            )
-                                        )
+                                        .fill(Color.white.opacity(0.92))
                                         .frame(width: max(0, thumbX), height: isScrubberFocused ? 10 : 6)
 
                                     Circle()
@@ -347,18 +338,9 @@ struct PlayerView: View {
                 if isHighlighted {
                     Capsule().fill(Color.white)
                 } else if isPrimary {
-                    Capsule().fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.95, green: 0.18, blue: 0.36),
-                                Color(red: 0.56, green: 0.24, blue: 0.92),
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
+                    Capsule().fill(Color.white.opacity(0.28))
                 } else {
-                    Capsule().fill(Color.white.opacity(0.16))
+                    Capsule().fill(Color.white.opacity(0.14))
                 }
             }
         )

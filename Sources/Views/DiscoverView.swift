@@ -5,125 +5,254 @@ struct DiscoverView: View {
     let onSelectItem: (MediaItem) -> Void
 
     @State private var filters: DiscoverFiltersResponse?
-    @State private var selectedCategory = "Networks"
-    @State private var selectedChip = "Apple TV+"
-    @State private var selectedSort = "popularity.desc"
+    @State private var mediaType: String = "series" // "series" | "movie"
+    @State private var selectedNetwork: String = "Any"
+    @State private var selectedStudio: String = "Any"
+    @State private var selectedGenres: Set<String> = []
+    @State private var selectedSort: String = "popularity.desc"
     @State private var selectedMinRating: Double = 0
+    @State private var selectedMinVotes: Int = 0
+    @State private var showGenrePicker = false
+
     @State private var items: [MediaItem] = []
     @State private var isLoading = false
 
-    private let categories = ["Networks", "Studios", "Movie Genres", "TV Genres"]
     private let sortOptions: [(label: String, value: String)] = [
-        ("Popular", "popularity.desc"),
+        ("Most Popular", "popularity.desc"),
         ("Top Rated", "vote_average.desc"),
         ("Newest", "newest"),
         ("Most Voted", "vote_count.desc"),
     ]
     private let ratingOptions: [(label: String, value: Double)] = [
-        ("Any ★", 0),
-        ("7+ ★", 7.0),
-        ("8+ ★", 8.0),
+        ("Any ★", 0), ("6+ ★", 6.0), ("7+ ★", 7.0), ("8+ ★", 8.0),
+    ]
+    private let voteOptions: [(label: String, value: Int)] = [
+        ("Any Votes", 0), ("100+ Votes", 100), ("1K+ Votes", 1000), ("5K+ Votes", 5000),
     ]
     private let columns = [GridItem(.adaptive(minimum: 220, maximum: 240), spacing: 32)]
 
-    private var chipsForCategory: [String] {
+    private var availableGenres: [String] {
         guard let filters else { return [] }
-        switch selectedCategory {
-        case "Studios": return filters.studios
-        case "Movie Genres": return filters.movieGenres
-        case "TV Genres": return filters.tvGenres
-        default: return filters.networks
-        }
+        return mediaType == "series" ? filters.tvGenres : filters.movieGenres
+    }
+
+    private var sortLabel: String {
+        sortOptions.first(where: { $0.value == selectedSort })?.label ?? "Most Popular"
+    }
+
+    private var ratingLabel: String {
+        ratingOptions.first(where: { $0.value == selectedMinRating })?.label ?? "Any ★"
+    }
+
+    private var votesLabel: String {
+        voteOptions.first(where: { $0.value == selectedMinVotes })?.label ?? "Any Votes"
+    }
+
+    private var genreButtonLabel: String {
+        if selectedGenres.isEmpty { return "Genres: All" }
+        if selectedGenres.count == 1, let only = selectedGenres.first { return "Genre: \(only)" }
+        return "Genres (\(selectedGenres.count))"
     }
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 26) {
-                // High-contrast Vivid Category Header Pills
-                HStack(spacing: 16) {
-                    ForEach(categories, id: \.self) { cat in
-                        Button(cat) {
-                            selectedCategory = cat
-                            if let first = chipsForCategory.first {
-                                selectedChip = first
-                                Task { await loadItems() }
-                            }
-                        }
-                        .buttonStyle(VividPillButtonStyle(isSelected: selectedCategory == cat))
-                    }
-                    Spacer()
-                }
-                .focusSection()
-                .padding(.horizontal, 72)
-
-                // Sub-category filter chips (Networks / Studios / Genres)
+                // Clean, combinable Dropdown Filter Bar
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {
-                        ForEach(chipsForCategory, id: \.self) { chip in
-                            Button(chip) {
-                                selectedChip = chip
-                                Task { await loadItems() }
+                        // Type Dropdown (TV Shows / Movies)
+                        Menu {
+                            Button {
+                                if mediaType != "series" {
+                                    mediaType = "series"
+                                    selectedStudio = "Any"
+                                    selectedGenres.removeAll()
+                                    Task { await loadItems() }
+                                }
+                            } label: {
+                                Label("TV Shows", systemImage: mediaType == "series" ? "checkmark" : "tv")
                             }
-                            .buttonStyle(VividPillButtonStyle(isSelected: selectedChip == chip))
+                            Button {
+                                if mediaType != "movie" {
+                                    mediaType = "movie"
+                                    selectedNetwork = "Any"
+                                    selectedGenres.removeAll()
+                                    Task { await loadItems() }
+                                }
+                            } label: {
+                                Label("Movies", systemImage: mediaType == "movie" ? "checkmark" : "film")
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(mediaType == "series" ? "TV Shows" : "Movies")
+                                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                            }
                         }
+                        .buttonStyle(VividPillButtonStyle(isSelected: true))
+
+                        // Network (TV) or Studio (Movie) Single-Select Dropdown
+                        if mediaType == "series" {
+                            Menu {
+                                Button {
+                                    selectedNetwork = "Any"
+                                    Task { await loadItems() }
+                                } label: {
+                                    Label("Any Network", systemImage: selectedNetwork == "Any" ? "checkmark" : "circle")
+                                }
+                                ForEach(filters?.networks ?? [], id: \.self) { net in
+                                    Button {
+                                        selectedNetwork = net
+                                        Task { await loadItems() }
+                                    } label: {
+                                        Label(net, systemImage: selectedNetwork == net ? "checkmark" : "tv")
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(selectedNetwork == "Any" ? "Network: Any" : selectedNetwork)
+                                    Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                                }
+                            }
+                            .buttonStyle(VividPillButtonStyle(isSelected: selectedNetwork != "Any"))
+                        } else {
+                            Menu {
+                                Button {
+                                    selectedStudio = "Any"
+                                    Task { await loadItems() }
+                                } label: {
+                                    Label("Any Studio", systemImage: selectedStudio == "Any" ? "checkmark" : "circle")
+                                }
+                                ForEach(filters?.studios ?? [], id: \.self) { st in
+                                    Button {
+                                        selectedStudio = st
+                                        Task { await loadItems() }
+                                    } label: {
+                                        Label(st, systemImage: selectedStudio == st ? "checkmark" : "film")
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(selectedStudio == "Any" ? "Studio: Any" : selectedStudio)
+                                    Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                                }
+                            }
+                            .buttonStyle(VividPillButtonStyle(isSelected: selectedStudio != "Any"))
+                        }
+
+                        // Multi-Select Genres Picker (combinable!)
+                        Button {
+                            showGenrePicker = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(genreButtonLabel)
+                                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                            }
+                        }
+                        .buttonStyle(VividPillButtonStyle(isSelected: !selectedGenres.isEmpty))
+
+                        // Sort Dropdown
+                        Menu {
+                            ForEach(sortOptions, id: \.value) { opt in
+                                Button {
+                                    selectedSort = opt.value
+                                    Task { await loadItems() }
+                                } label: {
+                                    Label(opt.label, systemImage: selectedSort == opt.value ? "checkmark" : "arrow.up.arrow.down")
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text("Sort: \(sortLabel)")
+                                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                            }
+                        }
+                        .buttonStyle(VividPillButtonStyle(isSelected: selectedSort != "popularity.desc"))
+
+                        // Min Rating Dropdown
+                        Menu {
+                            ForEach(ratingOptions, id: \.value) { opt in
+                                Button {
+                                    selectedMinRating = opt.value
+                                    Task { await loadItems() }
+                                } label: {
+                                    Label(opt.label, systemImage: selectedMinRating == opt.value ? "checkmark" : "star")
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(ratingLabel)
+                                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                            }
+                        }
+                        .buttonStyle(VividPillButtonStyle(isSelected: selectedMinRating > 0))
+
+                        // Min Votes Dropdown
+                        Menu {
+                            ForEach(voteOptions, id: \.value) { opt in
+                                Button {
+                                    selectedMinVotes = opt.value
+                                    Task { await loadItems() }
+                                } label: {
+                                    Label(opt.label, systemImage: selectedMinVotes == opt.value ? "checkmark" : "person.2")
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(votesLabel)
+                                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                            }
+                        }
+                        .buttonStyle(VividPillButtonStyle(isSelected: selectedMinVotes > 0))
                     }
                     .padding(.horizontal, 72)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
                 }
                 .focusSection()
 
-                // Sort & Rating Filter Bar
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
-                        Text("SORT")
-                            .font(.caption.weight(.heavy))
-                            .tracking(1.4)
-                            .foregroundStyle(.white.opacity(0.55))
-
-                        ForEach(sortOptions, id: \.value) { opt in
-                            Button(opt.label) {
-                                selectedSort = opt.value
+                // Active multi-genre tags (click to remove)
+                if !selectedGenres.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(selectedGenres.sorted(), id: \.self) { g in
+                                Button {
+                                    selectedGenres.remove(g)
+                                    Task { await loadItems() }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(g)
+                                        Image(systemName: "xmark").font(.caption2.weight(.bold))
+                                    }
+                                }
+                                .buttonStyle(VividPillButtonStyle(isSelected: true))
+                            }
+                            Button("Clear Genres") {
+                                selectedGenres.removeAll()
                                 Task { await loadItems() }
                             }
-                            .buttonStyle(VividPillButtonStyle(isSelected: selectedSort == opt.value))
+                            .buttonStyle(VividPillButtonStyle(isSelected: false))
                         }
-
-                        Divider()
-                            .frame(height: 28)
-                            .background(Color.white.opacity(0.25))
-                            .padding(.horizontal, 6)
-
-                        Text("RATING")
-                            .font(.caption.weight(.heavy))
-                            .tracking(1.4)
-                            .foregroundStyle(.white.opacity(0.55))
-
-                        ForEach(ratingOptions, id: \.value) { opt in
-                            Button(opt.label) {
-                                selectedMinRating = opt.value
-                                Task { await loadItems() }
-                            }
-                            .buttonStyle(VividPillButtonStyle(isSelected: selectedMinRating == opt.value))
-                        }
+                        .padding(.horizontal, 72)
+                        .padding(.vertical, 4)
                     }
-                    .padding(.horizontal, 72)
-                    .padding(.vertical, 6)
+                    .focusSection()
                 }
-                .focusSection()
 
                 if isLoading {
                     HStack {
                         Spacer()
-                        ProgressView("Loading \(selectedChip)…")
+                        ProgressView("Loading Discover…")
                             .padding(.top, 60)
                         Spacer()
                     }
                 } else if items.isEmpty {
-                    Text("No titles matched these filters.")
-                        .font(.title3)
-                        .foregroundStyle(.white.opacity(0.7))
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 80)
+                    VStack(spacing: 12) {
+                        Text("No titles matched these combined filters.")
+                            .font(.title3.bold())
+                        Text("Try removing one of your active filters.")
+                            .foregroundStyle(.white.opacity(0.68))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 80)
                 } else {
                     LazyVGrid(columns: columns, spacing: 38) {
                         ForEach(items) { item in
@@ -137,38 +266,88 @@ struct DiscoverView: View {
             .padding(.top, 36)
             .padding(.bottom, 80)
         }
+        .sheet(isPresented: $showGenrePicker, onDismiss: { Task { await loadItems() } }) {
+            MultiGenrePickerSheet(
+                title: "Select Genres (Combinable)",
+                allGenres: availableGenres,
+                selectedGenres: $selectedGenres
+            )
+        }
         .task {
             if filters == nil {
                 filters = try? await api.fetchDiscoverFilters()
-                if let first = chipsForCategory.first {
-                    selectedChip = first
-                    await loadItems()
-                }
+                await loadItems()
             }
         }
     }
 
     private func loadItems() async {
         isLoading = true
-        let kind: String
-        let type: String
-        switch selectedCategory {
-        case "Studios":
-            kind = "studio"; type = "movie"
-        case "Movie Genres":
-            kind = "genre"; type = "movie"
-        case "TV Genres":
-            kind = "genre"; type = "series"
-        default:
-            kind = "network"; type = "series"
-        }
         items = (try? await api.fetchDiscoverItems(
-            kind: kind,
-            type: type,
-            name: selectedChip,
+            kind: "discover",
+            type: mediaType,
+            network: mediaType == "series" ? selectedNetwork : "",
+            studio: mediaType == "movie" ? selectedStudio : "",
+            genres: Array(selectedGenres),
             sortBy: selectedSort,
-            minRating: selectedMinRating
+            minRating: selectedMinRating,
+            minVotes: selectedMinVotes
         )) ?? []
         isLoading = false
+    }
+}
+
+struct MultiGenrePickerSheet: View {
+    let title: String
+    let allGenres: [String]
+    @Binding var selectedGenres: Set<String>
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button {
+                        selectedGenres.removeAll()
+                    } label: {
+                        HStack {
+                            Text("All Genres (Clear Selection)")
+                            Spacer()
+                            if selectedGenres.isEmpty {
+                                Image(systemName: "checkmark").foregroundStyle(.white)
+                            }
+                        }
+                    }
+                }
+
+                Section("Combine Multiple Genres") {
+                    ForEach(allGenres, id: \.self) { g in
+                        let active = selectedGenres.contains(g)
+                        Button {
+                            if active {
+                                selectedGenres.remove(g)
+                            } else {
+                                selectedGenres.insert(g)
+                            }
+                        } label: {
+                            HStack {
+                                Text(g)
+                                Spacer()
+                                if active {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.white)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
     }
 }

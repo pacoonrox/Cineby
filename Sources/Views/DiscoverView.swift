@@ -16,6 +16,9 @@ struct DiscoverView: View {
 
     @State private var items: [MediaItem] = []
     @State private var isLoading = false
+    @State private var isLoadingMore = false
+    @State private var currentSkip = 0
+    @State private var hasMore = true
 
     private let sortOptions: [(label: String, value: String)] = [
         ("Most Popular", "popularity.desc"),
@@ -255,12 +258,26 @@ struct DiscoverView: View {
                     .padding(.top, 80)
                 } else {
                     LazyVGrid(columns: columns, spacing: 38) {
-                        ForEach(items) { item in
+                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
                             PosterCardButton(item: item, onSelect: onSelectItem)
+                                .onAppear {
+                                    if idx >= items.count - 4 {
+                                        Task { await loadMore() }
+                                    }
+                                }
                         }
                     }
                     .padding(.horizontal, 72)
                     .padding(.top, 10)
+
+                    if isLoadingMore {
+                        HStack {
+                            Spacer()
+                            ProgressView("Loading more…")
+                                .padding(.vertical, 28)
+                            Spacer()
+                        }
+                    }
                 }
             }
             .padding(.top, 36)
@@ -283,7 +300,9 @@ struct DiscoverView: View {
 
     private func loadItems() async {
         isLoading = true
-        items = (try? await api.fetchDiscoverItems(
+        currentSkip = 0
+        hasMore = true
+        let fetched = (try? await api.fetchDiscoverItems(
             kind: "discover",
             type: mediaType,
             network: mediaType == "series" ? selectedNetwork : "",
@@ -291,9 +310,39 @@ struct DiscoverView: View {
             genres: Array(selectedGenres),
             sortBy: selectedSort,
             minRating: selectedMinRating,
-            minVotes: selectedMinVotes
+            minVotes: selectedMinVotes,
+            skip: 0
         )) ?? []
+        items = fetched
+        hasMore = fetched.count >= 15
         isLoading = false
+    }
+
+    private func loadMore() async {
+        guard !isLoading, !isLoadingMore, hasMore else { return }
+        isLoadingMore = true
+        let nextSkip = currentSkip + 20
+        let fetched = (try? await api.fetchDiscoverItems(
+            kind: "discover",
+            type: mediaType,
+            network: mediaType == "series" ? selectedNetwork : "",
+            studio: mediaType == "movie" ? selectedStudio : "",
+            genres: Array(selectedGenres),
+            sortBy: selectedSort,
+            minRating: selectedMinRating,
+            minVotes: selectedMinVotes,
+            skip: nextSkip
+        )) ?? []
+        let existingIds = Set(items.map(\.id))
+        let fresh = fetched.filter { !existingIds.contains($0.id) }
+        if fresh.isEmpty {
+            hasMore = false
+        } else {
+            items.append(contentsOf: fresh)
+            currentSkip = nextSkip
+            hasMore = fetched.count >= 15
+        }
+        isLoadingMore = false
     }
 }
 

@@ -43,6 +43,15 @@ struct PlayerView: View {
 
     @State private var activeControl: ControlID = .scrubber
 
+    // Auto-Play Next Episode & "Are You Still Watching?" guard (5 episodes or 3 hours continuous)
+    @State private var continuousEpisodesPlayed = 0
+    @State private var continuousSessionStart = Date()
+    @State private var autoplayCountdown: Int? = nil
+    @State private var autoplayDismissed = false
+    @State private var showStillWatchingPrompt = false
+    @State private var autoplayTask: Task<Void, Never>?
+    @State private var endObserver: NSObjectProtocol?
+
     @State private var heartbeatTask: Task<Void, Never>?
     @State private var hudHideTask: Task<Void, Never>?
     @State private var probeGuardTask: Task<Void, Never>?
@@ -79,7 +88,17 @@ struct PlayerView: View {
     }
 
     private var isCapturingHardwareRemote: Bool {
-        !isPreparing && errorText == nil && !showTrackSheet
+        !isPreparing && errorText == nil && !showTrackSheet && !showStillWatchingPrompt
+    }
+
+    private var nextEpisodeCodeLabel: String {
+        let nextS = activeRequest.nextSeason ?? activeRequest.season ?? 1
+        let nextE = activeRequest.nextEpisode ?? ((activeRequest.episode ?? 1) + 1)
+        return String(format: "S%02dE%02d", nextS, nextE)
+    }
+
+    private var shouldAskStillWatching: Bool {
+        continuousEpisodesPlayed >= 5 || Date().timeIntervalSince(continuousSessionStart) >= 3 * 3600
     }
 
     var body: some View {
@@ -129,6 +148,76 @@ struct PlayerView: View {
                 }
                 .padding(36)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            }
+
+            // "Are You Still Watching?" overlay (triggered after 5 continuous episodes or 3 continuous hours)
+            if showStillWatchingPrompt {
+                ZStack {
+                    Color.black.opacity(0.75).ignoresSafeArea()
+                    VStack(spacing: 24) {
+                        Image(systemName: "tv.and.mediabox")
+                            .font(.system(size: 52))
+                            .foregroundStyle(.white)
+                        Text("Are you still watching?")
+                            .font(.system(size: 40, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                        Text("Up Next: \(activeRequest.title) · \(nextEpisodeCodeLabel)")
+                            .font(.callout)
+                            .foregroundStyle(.white.opacity(0.75))
+                        HStack(spacing: 20) {
+                            Button("Yes, Continue Watching") {
+                                showStillWatchingPrompt = false
+                                continuousEpisodesPlayed = 0
+                                continuousSessionStart = Date()
+                                playNextEpisode(isAutoplay: false)
+                            }
+                            .buttonStyle(VividPillButtonStyle(isSelected: true))
+
+                            Button("Back to Details") {
+                                showStillWatchingPrompt = false
+                                stopAndDismiss()
+                            }
+                            .buttonStyle(VividPillButtonStyle(isSelected: false))
+                        }
+                        .padding(.top, 8)
+                    }
+                    .padding(48)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                }
+            }
+
+            // Sleek bottom-right Auto-Play "Up Next" countdown card
+            if let countdown = autoplayCountdown, !showStillWatchingPrompt, !isPreparing, errorText == nil {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("UP NEXT IN \(countdown)s")
+                                .font(.caption.weight(.heavy))
+                                .tracking(1.4)
+                                .foregroundStyle(.white.opacity(0.75))
+                            Text("\(activeRequest.title) · \(nextEpisodeCodeLabel)")
+                                .font(.headline.weight(.bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text("Press Select to play now  ·  Back to cancel")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.65))
+                        }
+                        .padding(.horizontal, 26)
+                        .padding(.vertical, 20)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.32), lineWidth: 1.5)
+                        )
+                        .padding(.trailing, 68)
+                        .padding(.bottom, showHUD ? 190 : 60)
+                    }
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
             }
 
             // Polished Vivid HUD overlay driven directly by hardware remote events
@@ -358,13 +447,19 @@ struct PlayerView: View {
     // MARK: - Hardware Remote Event State Machine
 
     private func handleRemoteEvent(_ event: PlayerRemoteEvent) {
+        // Any active user remote interaction confirms the viewer is still present
+        continuousEpisodesPlayed = 0
+        continuousSessionStart = Date()
+
         switch event {
         case .playPause:
             togglePlayPause()
             revealHUD(focus: .scrubber)
 
         case .menu:
-            if showHUD {
+            if autoplayCountdown != nil {
+                cancelAutoplayCountdown(markDismissed: true)
+            } else if showHUD {
                 hideHUD()
             } else {
                 stopAndDismiss()
@@ -416,7 +511,10 @@ struct PlayerView: View {
             }
 
         case .select:
-            if !showHUD {
+            if autoplayCountdown != nil && !showHUD {
+                cancelAutoplayCountdown(markDismissed: false)
+                playNextEpisode(isAutoplay: false)
+            } else if !showHUD {
                 revealHUD(focus: .scrubber)
             } else {
                 activateCurrentControl()
@@ -451,7 +549,7 @@ struct PlayerView: View {
         case .fwd15:
             seekBy(15)
         case .nextEpisode:
-            playNextEpisode()
+            playNextEpisode(isAutoplay: false)
         case .tracks:
             showTrackSheet = true
             hudHideTask?.cancel()
@@ -611,6 +709,20 @@ struct PlayerView: View {
         let avPlayer = AVPlayer(playerItem: item)
         avPlayer.automaticallyWaitsToMinimizeStalling = true
 
+        if let existingEnd = endObserver {
+            NotificationCenter.default.removeObserver(existingEnd)
+            endObserver = nil
+        }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in
+                handleEpisodeReachedEnd()
+            }
+        }
+
         probeGuardTask = Task {
             try? await Task.sleep(for: .seconds(6))
             guard !Task.isCancelled else { return }
@@ -744,6 +856,19 @@ struct PlayerView: View {
                 }
                 if let d = avPlayer.currentItem?.duration.seconds, d.isFinite && d > 0 {
                     duration = d
+                    // Start sleek 10s Up Next countdown near the end of TV episodes when Auto-Play is enabled
+                    if activeRequest.mediaType == "series",
+                       api.autoplayEnabled,
+                       !autoplayDismissed,
+                       autoplayCountdown == nil,
+                       !showStillWatchingPrompt,
+                       d > 120,
+                       (d - sec) <= 20,
+                       (d - sec) > 1 {
+                        if !shouldAskStillWatching {
+                            startAutoplayCountdown()
+                        }
+                    }
                 }
             }
         }
@@ -783,8 +908,59 @@ struct PlayerView: View {
         loadStream(at: nextIdx)
     }
 
-    private func playNextEpisode() {
+    private func handleEpisodeReachedEnd() {
+        guard activeRequest.mediaType == "series", api.autoplayEnabled else { return }
+        if shouldAskStillWatching {
+            cancelAutoplayCountdown(markDismissed: false)
+            player?.pause()
+            isPlaying = false
+            showHUD = false
+            showStillWatchingPrompt = true
+        } else {
+            cancelAutoplayCountdown(markDismissed: false)
+            playNextEpisode(isAutoplay: true)
+        }
+    }
+
+    private func startAutoplayCountdown() {
+        autoplayTask?.cancel()
+        autoplayCountdown = 10
+        autoplayTask = Task {
+            for remaining in stride(from: 10, through: 1, by: -1) {
+                guard !Task.isCancelled else { return }
+                autoplayCountdown = remaining
+                try? await Task.sleep(for: .seconds(1))
+            }
+            guard !Task.isCancelled else { return }
+            autoplayCountdown = nil
+            if shouldAskStillWatching {
+                player?.pause()
+                isPlaying = false
+                showHUD = false
+                showStillWatchingPrompt = true
+            } else {
+                playNextEpisode(isAutoplay: true)
+            }
+        }
+    }
+
+    private func cancelAutoplayCountdown(markDismissed: Bool) {
+        autoplayTask?.cancel()
+        autoplayTask = nil
+        autoplayCountdown = nil
+        if markDismissed { autoplayDismissed = true }
+    }
+
+    private func playNextEpisode(isAutoplay: Bool = false) {
         guard activeRequest.mediaType == "series" else { return }
+        cancelAutoplayCountdown(markDismissed: false)
+        autoplayDismissed = false
+        if isAutoplay {
+            continuousEpisodesPlayed += 1
+        } else {
+            continuousEpisodesPlayed = 0
+            continuousSessionStart = Date()
+        }
         emitHeartbeat(state: "stopped")
         let nextS = activeRequest.nextSeason ?? activeRequest.season ?? 1
         let nextE = activeRequest.nextEpisode ?? ((activeRequest.episode ?? 1) + 1)
@@ -874,7 +1050,14 @@ struct PlayerView: View {
         stallGuardTask?.cancel()
         holdScrubTask?.cancel()
         scrubCommitTask?.cancel()
+        autoplayTask?.cancel()
+        autoplayTask = nil
+        autoplayCountdown = nil
         scrubPreviewTime = nil
+        if let obs = endObserver {
+            NotificationCenter.default.removeObserver(obs)
+            endObserver = nil
+        }
         if let obs = timeObserver, let p = player {
             p.removeTimeObserver(obs)
         }

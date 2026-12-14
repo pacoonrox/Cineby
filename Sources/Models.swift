@@ -278,6 +278,30 @@ struct PlaybackLaunchRequest: Identifiable, Hashable {
     }
 }
 
+struct UserProfile: Identifiable, Codable, Hashable {
+    let id: String
+    let name: String
+    let avatar_color: String?
+    let created_at: Double?
+
+    var initials: String {
+        let parts = name.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ")
+        if parts.count >= 2 {
+            return String(parts[0].prefix(1) + parts[1].prefix(1)).uppercased()
+        }
+        return String(name.prefix(2)).uppercased()
+    }
+}
+
+struct ProfilesResponse: Codable {
+    let profiles: [UserProfile]
+}
+
+struct ProfileMutationResponse: Codable {
+    let profile: UserProfile?
+    let profiles: [UserProfile]
+}
+
 enum NavDestination: Identifiable, Hashable {
     case collection(CollectionBrowseTarget)
     case detail(MediaItem, initialSeason: Int? = nil, initialEpisode: Int? = nil)

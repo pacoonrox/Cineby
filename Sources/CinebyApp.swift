@@ -14,8 +14,10 @@ struct CinebyApp: App {
 }
 
 struct RootShellView: View {
+    @EnvironmentObject private var api: CompanionAPI
     @State private var selectedTab = 0
     @State private var showSplash = true
+    @State private var showProfilePicker = false
     @State private var activePlayback: PlaybackLaunchRequest?
     @State private var navStack: [NavDestination] = []
 
@@ -52,10 +54,12 @@ struct RootShellView: View {
                     onPlayNow: { activePlayback = $0 },
                     onSelectCollection: { pushCollection($0) }
                 )
+                .id("home-\(api.activeProfileId)")
                 .tabItem { Label("Home", systemImage: "house.fill") }
                 .tag(0)
 
                 FavoritesView(onSelectItem: { pushDetail($0) })
+                    .id("fav-\(api.activeProfileId)")
                     .tabItem { Label("My List", systemImage: "heart.fill") }
                     .tag(1)
 
@@ -68,15 +72,25 @@ struct RootShellView: View {
                     .tag(3)
 
                 CalendarView(onSelectItem: { pushDetail($0) })
+                    .id("cal-\(api.activeProfileId)")
                     .tabItem { Label("Calendar", systemImage: "calendar") }
                     .tag(4)
+
+                AccountsView(onSwitchProfile: {
+                    navStack.removeAll()
+                    selectedTab = 0
+                })
+                .tabItem {
+                    Label(api.activeProfile?.name ?? "Accounts", systemImage: "person.2.fill")
+                }
+                .tag(5)
             }
-            .disabled(!navStack.isEmpty)
-            .opacity(navStack.isEmpty ? 1 : 0)
+            .disabled(!navStack.isEmpty || showProfilePicker)
+            .opacity(navStack.isEmpty && !showProfilePicker ? 1 : 0)
 
             // True multi-level navigation stack: going forward 4 pages & back 1 leaves you on page 3,
             // and exiting PlayerView always returns to the exact Detail/Episode page you launched from.
-            if let top = navStack.last {
+            if let top = navStack.last, !showProfilePicker {
                 Group {
                     switch top {
                     case .collection(let target):
@@ -106,6 +120,16 @@ struct RootShellView: View {
                 .zIndex(20)
             }
 
+            if showProfilePicker {
+                ProfilePickerOverlay { _ in
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        showProfilePicker = false
+                    }
+                }
+                .transition(.opacity)
+                .zIndex(50)
+            }
+
             if showSplash {
                 CinebySplashOverlay()
                     .transition(.opacity)
@@ -116,7 +140,12 @@ struct RootShellView: View {
             PlayerView(request: req, onDismiss: { activePlayback = nil })
         }
         .task {
-            try? await Task.sleep(for: .milliseconds(700))
+            let loaded = await api.fetchProfiles()
+            try? await Task.sleep(for: .milliseconds(650))
+            // Only prompt "Who's Watching?" if 2 or more accounts exist!
+            if loaded.count >= 2 {
+                showProfilePicker = true
+            }
             withAnimation(.easeOut(duration: 0.3)) {
                 showSplash = false
             }

@@ -8,6 +8,9 @@ struct CollectionBrowseView: View {
 
     @State private var items: [MediaItem] = []
     @State private var isLoading = true
+    @State private var isLoadingMore = false
+    @State private var currentSkip = 0
+    @State private var hasMore = true
 
     private let columns = [GridItem(.adaptive(minimum: 220, maximum: 240), spacing: 32)]
 
@@ -43,11 +46,25 @@ struct CollectionBrowseView: View {
                         .padding(.top, 100)
                 } else {
                     LazyVGrid(columns: columns, spacing: 38) {
-                        ForEach(items) { item in
+                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
                             PosterCardButton(item: item, onSelect: onSelectItem)
+                                .onAppear {
+                                    if idx >= items.count - 4 {
+                                        Task { await loadMore() }
+                                    }
+                                }
                         }
                     }
                     .padding(.horizontal, 72)
+
+                    if isLoadingMore {
+                        HStack {
+                            Spacer()
+                            ProgressView("Loading more…")
+                                .padding(.vertical, 28)
+                            Spacer()
+                        }
+                    }
                 }
             }
             .padding(.top, 48)
@@ -57,8 +74,29 @@ struct CollectionBrowseView: View {
         .onExitCommand(perform: onDismiss)
         .task {
             isLoading = true
-            items = (try? await api.fetchDiscoverItems(kind: target.kind, type: target.type, name: target.name)) ?? []
+            currentSkip = 0
+            hasMore = true
+            let fetched = (try? await api.fetchDiscoverItems(kind: target.kind, type: target.type, name: target.name, skip: 0)) ?? []
+            items = fetched
+            hasMore = fetched.count >= 15
             isLoading = false
         }
+    }
+
+    private func loadMore() async {
+        guard !isLoading, !isLoadingMore, hasMore else { return }
+        isLoadingMore = true
+        let nextSkip = currentSkip + 20
+        let fetched = (try? await api.fetchDiscoverItems(kind: target.kind, type: target.type, name: target.name, skip: nextSkip)) ?? []
+        let existingIds = Set(items.map(\.id))
+        let fresh = fetched.filter { !existingIds.contains($0.id) }
+        if fresh.isEmpty {
+            hasMore = false
+        } else {
+            items.append(contentsOf: fresh)
+            currentSkip = nextSkip
+            hasMore = fetched.count >= 15
+        }
+        isLoadingMore = false
     }
 }

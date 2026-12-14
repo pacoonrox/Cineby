@@ -17,15 +17,28 @@ struct RootShellView: View {
     @State private var selectedTab = 0
     @State private var showSplash = true
     @State private var activePlayback: PlaybackLaunchRequest?
-    @State private var selectedDetail: MediaItem?
-    @State private var selectedCollection: CollectionBrowseTarget?
+    @State private var navStack: [NavDestination] = []
+
+    private func pushDetail(_ item: MediaItem, season: Int? = nil, episode: Int? = nil) {
+        navStack.append(.detail(item, initialSeason: season, initialEpisode: episode))
+    }
+
+    private func pushCollection(_ target: CollectionBrowseTarget) {
+        navStack.append(.collection(target))
+    }
+
+    private func popNavigation() {
+        if !navStack.isEmpty {
+            navStack.removeLast()
+        }
+    }
 
     var body: some View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color(red: 0.04, green: 0.045, blue: 0.065),
-                    Color(red: 0.02, green: 0.022, blue: 0.032),
+                    Color(red: 0.04, green: 0.045, blue: 0.075),
+                    Color(red: 0.02, green: 0.022, blue: 0.036),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -34,58 +47,63 @@ struct RootShellView: View {
 
             TabView(selection: $selectedTab) {
                 HomeView(
-                    onSelectItem: { selectedDetail = $0 },
+                    onSelectItem: { pushDetail($0) },
+                    onSelectProgress: { item, s, e in pushDetail(item, season: s, episode: e) },
                     onPlayNow: { activePlayback = $0 },
-                    onSelectCollection: { selectedCollection = $0 }
+                    onSelectCollection: { pushCollection($0) }
                 )
                 .tabItem { Label("Home", systemImage: "house.fill") }
                 .tag(0)
 
-                FavoritesView(onSelectItem: { selectedDetail = $0 })
+                FavoritesView(onSelectItem: { pushDetail($0) })
                     .tabItem { Label("My List", systemImage: "heart.fill") }
                     .tag(1)
 
-                DiscoverView(onSelectItem: { selectedDetail = $0 })
+                DiscoverView(onSelectItem: { pushDetail($0) })
                     .tabItem { Label("Discover", systemImage: "sparkles") }
                     .tag(2)
 
-                SearchView(onSelectItem: { selectedDetail = $0 })
+                SearchView(onSelectItem: { pushDetail($0) })
                     .tabItem { Label("Search", systemImage: "magnifyingglass") }
                     .tag(3)
 
-                CalendarView(onSelectItem: { selectedDetail = $0 })
+                CalendarView(onSelectItem: { pushDetail($0) })
                     .tabItem { Label("Calendar", systemImage: "calendar") }
                     .tag(4)
             }
-            .fullScreenCover(item: $selectedCollection) { target in
-                CollectionBrowseView(
-                    target: target,
-                    onSelectItem: { item in
-                        selectedCollection = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                            selectedDetail = item
-                        }
-                    },
-                    onDismiss: { selectedCollection = nil }
-                )
-            }
-            .fullScreenCover(item: $selectedDetail) { item in
-                DetailView(
-                    item: item,
-                    onPlay: { req in
-                        selectedDetail = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                            activePlayback = req
-                        }
-                    },
-                    onSelectRecommendation: { rec in
-                        selectedDetail = rec
-                    },
-                    onDismiss: { selectedDetail = nil }
-                )
-            }
-            .fullScreenCover(item: $activePlayback) { req in
-                PlayerView(request: req, onDismiss: { activePlayback = nil })
+            .disabled(!navStack.isEmpty)
+            .opacity(navStack.isEmpty ? 1 : 0)
+
+            // True multi-level navigation stack: going forward 4 pages & back 1 leaves you on page 3,
+            // and exiting PlayerView always returns to the exact Detail/Episode page you launched from.
+            if let top = navStack.last {
+                Group {
+                    switch top {
+                    case .collection(let target):
+                        CollectionBrowseView(
+                            target: target,
+                            onSelectItem: { item in pushDetail(item) },
+                            onDismiss: { popNavigation() }
+                        )
+                    case .detail(let item, let initSeason, let initEpisode):
+                        DetailView(
+                            item: item,
+                            initialSeason: initSeason,
+                            initialEpisode: initEpisode,
+                            onPlay: { req in
+                                // Keep DetailView on the stack so exiting PlayerView returns right here!
+                                activePlayback = req
+                            },
+                            onSelectRecommendation: { rec in
+                                pushDetail(rec)
+                            },
+                            onDismiss: { popNavigation() }
+                        )
+                    }
+                }
+                .id(top.id)
+                .transition(.opacity)
+                .zIndex(20)
             }
 
             if showSplash {
@@ -93,6 +111,9 @@ struct RootShellView: View {
                     .transition(.opacity)
                     .zIndex(99)
             }
+        }
+        .fullScreenCover(item: $activePlayback) { req in
+            PlayerView(request: req, onDismiss: { activePlayback = nil })
         }
         .task {
             try? await Task.sleep(for: .milliseconds(700))

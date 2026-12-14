@@ -57,17 +57,39 @@ final class CompanionAPI: ObservableObject {
         try await get("/api/discover/filters")
     }
 
-    func fetchDiscoverItems(kind: String, type: String, name: String) async throws -> [MediaItem] {
-        let resp: DiscoverItemsResponse = try await get("/api/discover/items", query: [
+    func fetchDiscoverItems(
+        kind: String,
+        type: String,
+        name: String,
+        sortBy: String = "popularity.desc",
+        minRating: Double = 0,
+        minVotes: Int = 0
+    ) async throws -> [MediaItem] {
+        var q: [URLQueryItem] = [
             URLQueryItem(name: "kind", value: kind),
             URLQueryItem(name: "type", value: type),
             URLQueryItem(name: "name", value: name),
-        ])
+            URLQueryItem(name: "sortBy", value: sortBy),
+        ]
+        if minRating > 0 { q.append(URLQueryItem(name: "minRating", value: String(minRating))) }
+        if minVotes > 0 { q.append(URLQueryItem(name: "minVotes", value: String(minVotes))) }
+        let resp: DiscoverItemsResponse = try await get("/api/discover/items", query: q)
         return resp.items
     }
 
-    func search(query: String) async throws -> SearchResponse {
-        try await get("/api/search", query: [URLQueryItem(name: "q", value: query)])
+    func search(
+        query: String,
+        minRating: Double = 0,
+        minVotes: Int = 0,
+        genre: String = "",
+        sortBy: String = "relevance"
+    ) async throws -> SearchResponse {
+        var q: [URLQueryItem] = [URLQueryItem(name: "q", value: query)]
+        if minRating > 0 { q.append(URLQueryItem(name: "minRating", value: String(minRating))) }
+        if minVotes > 0 { q.append(URLQueryItem(name: "minVotes", value: String(minVotes))) }
+        if !genre.isEmpty && genre != "All" { q.append(URLQueryItem(name: "genre", value: genre)) }
+        if sortBy != "relevance" { q.append(URLQueryItem(name: "sortBy", value: sortBy)) }
+        return try await get("/api/search", query: q)
     }
 
     func fetchDetails(type: String, id: String, season: Int? = nil) async throws -> DetailsResponse {

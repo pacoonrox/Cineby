@@ -3,111 +3,127 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var api: CompanionAPI
     let onSelectItem: (MediaItem) -> Void
+    let onSelectProgress: (MediaItem, Int?, Int?) -> Void
     let onPlayNow: (PlaybackLaunchRequest) -> Void
     let onSelectCollection: (CollectionBrowseTarget) -> Void
 
     @State private var home: HomeResponse?
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @FocusState private var isHeroFocused: Bool
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 48) {
-                if let hero = home?.hero {
-                    HeroBannerView(
-                        item: hero,
-                        onPlay: {
-                            onPlayNow(PlaybackLaunchRequest(
-                                contentId: hero.id,
-                                mediaType: hero.isSeries ? "series" : "movie",
-                                title: hero.name,
-                                poster: hero.background ?? hero.poster,
-                                season: hero.isSeries ? 1 : nil,
-                                episode: hero.isSeries ? 1 : nil,
-                                episodeTitle: nil,
-                                nextSeason: hero.isSeries ? 1 : nil,
-                                nextEpisode: hero.isSeries ? 2 : nil
-                            ))
-                        },
-                        onDetails: { onSelectItem(hero) }
-                    )
-                }
+        ScrollViewReader { scrollProxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 48) {
+                    Color.clear
+                        .frame(height: 1)
+                        .id("home_top")
 
-                if let cw = home?.continueWatching, !cw.isEmpty {
-                    ProgressShelfView(
-                        title: "Continue Watching",
-                        entries: cw,
-                        onPlay: launchProgress,
-                        onDetails: openProgressDetails,
-                        onRemove: removeProgressEntry
-                    )
-                }
+                    if let hero = home?.hero {
+                        HeroBannerView(
+                            item: hero,
+                            isHeroFocused: $isHeroFocused,
+                            onPlay: {
+                                onPlayNow(PlaybackLaunchRequest(
+                                    contentId: hero.id,
+                                    mediaType: hero.isSeries ? "series" : "movie",
+                                    title: hero.name,
+                                    poster: hero.background ?? hero.poster,
+                                    season: hero.isSeries ? 1 : nil,
+                                    episode: hero.isSeries ? 1 : nil,
+                                    episodeTitle: nil,
+                                    nextSeason: hero.isSeries ? 1 : nil,
+                                    nextEpisode: hero.isSeries ? 2 : nil
+                                ))
+                            },
+                            onDetails: { onSelectItem(hero) }
+                        )
+                    }
 
-                if let nextUp = home?.nextUp, !nextUp.isEmpty {
-                    ProgressShelfView(
-                        title: "Next Up",
-                        entries: nextUp,
-                        onPlay: launchProgress,
-                        onDetails: openProgressDetails,
-                        onRemove: removeProgressEntry
-                    )
-                }
+                    if let cw = home?.continueWatching, !cw.isEmpty {
+                        ProgressShelfView(
+                            title: "Continue Watching",
+                            entries: cw,
+                            onOpenOverview: openProgressDetails,
+                            onPlay: launchProgress,
+                            onRemove: removeProgressEntry
+                        )
+                    }
 
-                // What's Hot (top trending movies & shows)
-                if let whatsHot = home?.shelves.first(where: { $0.id == "whats_hot" }) {
-                    PosterShelfView(title: whatsHot.title, items: whatsHot.items, onSelect: onSelectItem)
-                }
+                    if let nextUp = home?.nextUp, !nextUp.isEmpty {
+                        ProgressShelfView(
+                            title: "Next Up",
+                            entries: nextUp,
+                            onOpenOverview: openProgressDetails,
+                            onPlay: launchProgress,
+                            onRemove: removeProgressEntry
+                        )
+                    }
 
-                // Clickable Networks strip (thumb right through every network, click into its catalog)
-                if let networks = home?.networks, !networks.isEmpty {
-                    BrandTileStripView(
-                        title: "Networks",
-                        names: networks,
-                        accent: Color(red: 0.14, green: 0.18, blue: 0.28),
-                        onSelect: { name in
-                            onSelectCollection(CollectionBrowseTarget(kind: "network", type: "series", name: name))
+                    // What's Hot (top trending movies & shows)
+                    if let whatsHot = home?.shelves.first(where: { $0.id == "whats_hot" }) {
+                        PosterShelfView(title: whatsHot.title, items: whatsHot.items, onSelect: onSelectItem)
+                    }
+
+                    // Lively wide Vivid Networks showcase strip
+                    if let networks = home?.networks, !networks.isEmpty {
+                        BrandTileStripView(
+                            title: "Networks",
+                            names: networks,
+                            isNetwork: true,
+                            onSelect: { name in
+                                onSelectCollection(CollectionBrowseTarget(kind: "network", type: "series", name: name))
+                            }
+                        )
+                    }
+
+                    // Lively wide Vivid Studios showcase strip
+                    if let studios = home?.studios, !studios.isEmpty {
+                        BrandTileStripView(
+                            title: "Studios",
+                            names: studios,
+                            isNetwork: false,
+                            onSelect: { name in
+                                onSelectCollection(CollectionBrowseTarget(kind: "studio", type: "movie", name: name))
+                            }
+                        )
+                    }
+
+                    if let shelves = home?.shelves {
+                        ForEach(shelves.filter { $0.id != "whats_hot" }) { shelf in
+                            PosterShelfView(title: shelf.title, items: shelf.items, onSelect: onSelectItem)
                         }
-                    )
-                }
+                    }
 
-                // Clickable Studios strip
-                if let studios = home?.studios, !studios.isEmpty {
-                    BrandTileStripView(
-                        title: "Studios",
-                        names: studios,
-                        accent: Color(red: 0.20, green: 0.14, blue: 0.22),
-                        onSelect: { name in
-                            onSelectCollection(CollectionBrowseTarget(kind: "studio", type: "movie", name: name))
+                    if isLoading && home == nil {
+                        HStack {
+                            Spacer()
+                            ProgressView("Loading Vivid…")
+                                .padding(.top, 140)
+                            Spacer()
                         }
-                    )
-                }
-
-                if let shelves = home?.shelves {
-                    ForEach(shelves.filter { $0.id != "whats_hot" }) { shelf in
-                        PosterShelfView(title: shelf.title, items: shelf.items, onSelect: onSelectItem)
+                    } else if let errorMessage, home == nil {
+                        VStack(spacing: 16) {
+                            Text("Unable to reach companion server")
+                                .font(.title3.bold())
+                            Text(errorMessage)
+                                .foregroundStyle(.secondary)
+                            Button("Retry") { Task { await load() } }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 120)
                     }
                 }
-
-                if isLoading && home == nil {
-                    HStack {
-                        Spacer()
-                        ProgressView("Loading Vivid…")
-                            .padding(.top, 140)
-                        Spacer()
+                .padding(.bottom, 80)
+            }
+            .onChange(of: isHeroFocused) { _, focused in
+                if focused {
+                    withAnimation(.easeOut(duration: 0.28)) {
+                        scrollProxy.scrollTo("home_top", anchor: .top)
                     }
-                } else if let errorMessage, home == nil {
-                    VStack(spacing: 16) {
-                        Text("Unable to reach companion server")
-                            .font(.title3.bold())
-                        Text(errorMessage)
-                            .foregroundStyle(.secondary)
-                        Button("Retry") { Task { await load() } }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 120)
                 }
             }
-            .padding(.bottom, 80)
         }
         .task { await load() }
         .onAppear {
@@ -158,6 +174,8 @@ struct HomeView: View {
             releaseDate: nil,
             isUnreleased: false,
             imdbRating: nil,
+            voteCount: nil,
+            genreIds: nil,
             description: nil,
             runtime: nil,
             genres: nil,
@@ -165,7 +183,7 @@ struct HomeView: View {
             recommendations: nil,
             seasons: nil
         )
-        onSelectItem(item)
+        onSelectProgress(item, entry.season > 0 ? entry.season : nil, entry.episode > 0 ? entry.episode : nil)
     }
 
     private func launchProgress(_ entry: ProgressEntry) {
@@ -185,6 +203,7 @@ struct HomeView: View {
 
 private struct HeroBannerView: View {
     let item: MediaItem
+    var isHeroFocused: FocusState<Bool>.Binding
     let onPlay: () -> Void
     let onDetails: () -> Void
 
@@ -197,15 +216,15 @@ private struct HeroBannerView: View {
                     Color(white: 0.08)
                 }
             }
-            .frame(height: 460)
+            .frame(height: 480)
             .frame(maxWidth: .infinity)
             .clipped()
             .overlay(
                 LinearGradient(
                     colors: [
                         Color.clear,
-                        Color(red: 0.04, green: 0.045, blue: 0.065).opacity(0.65),
-                        Color(red: 0.04, green: 0.045, blue: 0.065),
+                        Color(red: 0.04, green: 0.045, blue: 0.075).opacity(0.45),
+                        Color(red: 0.04, green: 0.045, blue: 0.075),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -214,73 +233,84 @@ private struct HeroBannerView: View {
             .overlay(
                 LinearGradient(
                     colors: [
-                        Color(red: 0.04, green: 0.045, blue: 0.065).opacity(0.88),
+                        Color(red: 0.04, green: 0.045, blue: 0.075).opacity(0.92),
+                        Color(red: 0.04, green: 0.045, blue: 0.075).opacity(0.42),
                         Color.clear,
                     ],
                     startPoint: .leading,
-                    endPoint: .center
+                    endPoint: .trailing
                 )
             )
 
-            VStack(alignment: .leading, spacing: 18) {
-                Text("PICK OF THE DAY")
-                    .font(.caption.weight(.bold))
-                    .tracking(2.0)
-                    .foregroundStyle(Color(red: 1.0, green: 0.25, blue: 0.30))
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    Text("FEATURED TONIGHT")
+                        .font(.system(size: 12, weight: .heavy))
+                        .tracking(1.8)
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 1.0, green: 0.34, blue: 0.48),
+                                    Color(red: 0.72, green: 0.48, blue: 1.0),
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
 
-                Text(item.name)
-                    .font(.system(size: 52, weight: .bold, design: .rounded))
-                    .lineLimit(2)
-                    .frame(maxWidth: 860, alignment: .leading)
-
-                HStack(spacing: 16) {
                     if let year = item.releaseInfo, !year.isEmpty {
-                        Text(year).foregroundStyle(.secondary)
+                        Text("·  \(year)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.72))
                     }
                     if let rating = item.imdbRating, !rating.isEmpty {
-                        Label(rating, systemImage: "star.fill")
-                            .foregroundStyle(.yellow)
+                        HStack(spacing: 4) {
+                            Image(systemName: "star.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.yellow)
+                            Text(rating)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white.opacity(0.9))
+                        }
                     }
                 }
-                .font(.callout.weight(.semibold))
+
+                Text(item.name)
+                    .font(.system(size: 46, weight: .bold, design: .rounded))
+                    .lineLimit(2)
+                    .frame(maxWidth: 780, alignment: .leading)
 
                 if let desc = item.description, !desc.isEmpty {
                     Text(desc)
-                        .font(.body)
-                        .foregroundStyle(.white.opacity(0.82))
-                        .lineLimit(3)
-                        .frame(maxWidth: 780, alignment: .leading)
+                        .font(.callout)
+                        .foregroundStyle(.white.opacity(0.80))
+                        .lineLimit(2)
+                        .frame(maxWidth: 680, alignment: .leading)
                 }
 
-                HStack(spacing: 20) {
-                    if item.isComingSoon {
-                        Label(
-                            item.formattedReleaseDate.map { "Coming \($0)" } ?? "Coming Soon",
-                            systemImage: "calendar.badge.clock"
-                        )
-                        .font(.headline)
-                        .foregroundStyle(.white.opacity(0.9))
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 14)
-                        .background(Color.white.opacity(0.16), in: Capsule())
-                    } else {
+                // Sleek, compact Apple TV+ style pill controls (zero boxy bezels)
+                HStack(spacing: 14) {
+                    if !item.isComingSoon {
                         Button(action: onPlay) {
-                            Label("Play Now", systemImage: "play.fill")
-                                .font(.headline)
-                                .padding(.horizontal, 26)
-                                .padding(.vertical, 14)
+                            HStack(spacing: 8) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 15, weight: .bold))
+                                Text("Play")
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
+                        .buttonStyle(VividPillButtonStyle(isSelected: true))
+                        .focused(isHeroFocused)
                     }
 
                     Button(action: onDetails) {
-                        Label("Details", systemImage: "info.circle")
-                            .font(.headline)
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 14)
+                        HStack(spacing: 8) {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 16, weight: .semibold))
+                            Text("Details")
+                        }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(VividPillButtonStyle(isSelected: false))
+                    .focused(isHeroFocused)
 
                     Spacer()
                 }
@@ -288,7 +318,7 @@ private struct HeroBannerView: View {
                 .padding(.top, 6)
             }
             .padding(.horizontal, 72)
-            .padding(.bottom, 44)
+            .padding(.bottom, 34)
         }
     }
 }
@@ -297,8 +327,8 @@ private struct ProgressShelfView: View {
     @EnvironmentObject private var api: CompanionAPI
     let title: String
     let entries: [ProgressEntry]
+    let onOpenOverview: (ProgressEntry) -> Void
     let onPlay: (ProgressEntry) -> Void
-    let onDetails: (ProgressEntry) -> Void
     let onRemove: (ProgressEntry) -> Void
 
     var body: some View {
@@ -311,7 +341,7 @@ private struct ProgressShelfView: View {
                 LazyHStack(spacing: 34) {
                     ForEach(entries) { entry in
                         let isFav = api.favoriteIds.contains(entry.content_id)
-                        Button { onPlay(entry) } label: {
+                        Button { onOpenOverview(entry) } label: {
                             ZStack(alignment: .bottomLeading) {
                                 AsyncImage(url: URL(string: entry.poster ?? "")) { phase in
                                     if let img = phase.image {
@@ -380,9 +410,9 @@ private struct ProgressShelfView: View {
                             }
 
                             Button {
-                                onDetails(entry)
+                                onOpenOverview(entry)
                             } label: {
-                                Label("View Details", systemImage: "info.circle")
+                                Label("Episode Overview", systemImage: "info.circle")
                             }
 
                             Button {
@@ -392,7 +422,8 @@ private struct ProgressShelfView: View {
                                     name: entry.title.isEmpty ? entry.content_id : entry.title,
                                     tagline: nil, certification: nil, director: nil,
                                     poster: entry.poster, background: entry.poster,
-                                    releaseInfo: nil, releaseDate: nil, isUnreleased: false, imdbRating: nil, description: nil,
+                                    releaseInfo: nil, releaseDate: nil, isUnreleased: false, imdbRating: nil,
+                                    voteCount: nil, genreIds: nil, description: nil,
                                     runtime: nil, genres: nil, cast: nil, recommendations: nil, seasons: nil
                                 )
                                 Task {
@@ -526,7 +557,7 @@ struct PosterCardButton: View {
 private struct BrandTileStripView: View {
     let title: String
     let names: [String]
-    let accent: Color
+    let isNetwork: Bool
     let onSelect: (String) -> Void
 
     var body: some View {
@@ -536,29 +567,64 @@ private struct BrandTileStripView: View {
                 .padding(.horizontal, 72)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 26) {
+                LazyHStack(spacing: 28) {
                     ForEach(names, id: \.self) { name in
+                        let glow = BrandPalette.accentGlow(for: name)
+                        let symbol = BrandPalette.symbol(for: name, isNetwork: isNetwork)
                         Button { onSelect(name) } label: {
-                            ZStack {
+                            ZStack(alignment: .bottomLeading) {
+                                // Vibrant multi-stop Vivid gradient canvas
                                 LinearGradient(
                                     colors: BrandPalette.gradient(for: name),
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )
-                                Text(name)
-                                    .font(.title3.weight(.bold))
-                                    .tracking(-0.3)
-                                    .foregroundStyle(.white)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 18)
+
+                                // Luminous radial cinema-aura glow orb
+                                RadialGradient(
+                                    colors: [glow.opacity(0.45), glow.opacity(0.10), .clear],
+                                    center: .topTrailing,
+                                    startRadius: 10,
+                                    endRadius: 210
+                                )
+
+                                // Large subtle watermark symbol on top-right
+                                Image(systemName: symbol)
+                                    .font(.system(size: 74, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.14))
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                                    .padding(.top, 14)
+                                    .padding(.trailing, 20)
+
+                                // Crisp bottom glass vignette + brand name
+                                LinearGradient(
+                                    colors: [.clear, .black.opacity(0.48)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(isNetwork ? "NETWORK" : "STUDIO")
+                                        .font(.system(size: 11, weight: .heavy))
+                                        .tracking(1.6)
+                                        .foregroundStyle(glow.opacity(0.95))
+
+                                    Text(name)
+                                        .font(.title2.weight(.bold))
+                                        .tracking(-0.4)
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 24)
+                                .padding(.bottom, 20)
                             }
-                            .frame(width: 256, height: 108)
+                            .frame(width: 344, height: 152)
                         }
-                        .buttonStyle(InfuseFocusStyle(cornerRadius: 20, scale: 1.06))
+                        .buttonStyle(InfuseFocusStyle(cornerRadius: 22, scale: 1.05))
                     }
                 }
                 .padding(.horizontal, 72)
-                .padding(.vertical, 20)
+                .padding(.vertical, 22)
             }
             .focusSection()
         }

@@ -1,9 +1,16 @@
 import SwiftUI
 import AVFoundation
+import UIKit
+
+enum PlayerRemoteEvent {
+    case leftDown, leftUp
+    case rightDown, rightUp
+    case up, down, select, playPause, menu
+}
 
 struct PlayerView: View {
     enum ControlID: Hashable {
-        case scrubber, back10, playPause, fwd10, nextEpisode, tracks, switchServer
+        case scrubber, back15, playPause, fwd15, nextEpisode, tracks, switchServer
     }
 
     @EnvironmentObject private var api: CompanionAPI
@@ -25,15 +32,16 @@ struct PlayerView: View {
     @State private var currentTime: Double = 0
     @State private var duration: Double = 0
     @State private var scrubPreviewTime: Double?
-    @State private var lastScrubTick: Date = .distantPast
     @State private var scrubStreak: Int = 0
+    @State private var holdScrubTask: Task<Void, Never>?
     @State private var scrubCommitTask: Task<Void, Never>?
+
     @State private var audioOptions: [AVMediaSelectionOption] = []
     @State private var subtitleOptions: [AVMediaSelectionOption] = []
     @State private var selectedAudioName = "Default"
     @State private var selectedSubtitleName = "Off"
 
-    @FocusState private var focusedControl: ControlID?
+    @State private var activeControl: ControlID = .scrubber
 
     @State private var heartbeatTask: Task<Void, Never>?
     @State private var hudHideTask: Task<Void, Never>?
@@ -62,47 +70,30 @@ struct PlayerView: View {
         scrubPreviewTime ?? currentTime
     }
 
-    private var showNextEpisodePrompt: Bool {
-        activeRequest.mediaType == "series" && duration > 120 && (duration - currentTime) <= 35 && (duration - currentTime) > 1
+    private var visibleControls: [ControlID] {
+        var list: [ControlID] = [.back15, .playPause, .fwd15]
+        if activeRequest.mediaType == "series" { list.append(.nextEpisode) }
+        if !audioOptions.isEmpty || !subtitleOptions.isEmpty { list.append(.tracks) }
+        if streams.count > 1 { list.append(.switchServer) }
+        return list
+    }
+
+    private var isCapturingHardwareRemote: Bool {
+        !isPreparing && errorText == nil && !showTrackSheet
     }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            // Pure non-focusable AVPlayerLayer so Siri Remote focus goes 100% to our HUD buttons
-            if let player {
-                PlayerLayerSurface(player: player)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
-
-            // Tiny invisible 1x1 focus anchor when HUD is hidden (NEVER full-screen, so tvOS
-            // never draws a white focus-highlight blanket over the video!).
-            if !showHUD && !isPreparing && errorText == nil {
-                Button {
-                    revealHUD(focus: .scrubber)
-                } label: {
-                    Color.clear.frame(width: 1, height: 1)
-                }
-                .buttonStyle(NoFocusEffectButtonStyle())
-                .focusEffectDisabled()
-                .opacity(0.001)
-                .onMoveCommand { dir in
-                    switch dir {
-                    case .left:
-                        revealHUD(focus: .scrubber)
-                        stepScrub(direction: -1)
-                    case .right:
-                        revealHUD(focus: .scrubber)
-                        stepScrub(direction: 1)
-                    case .down:
-                        revealHUD(focus: .playPause)
-                    default:
-                        revealHUD(focus: .scrubber)
-                    }
-                }
-            }
+            // Hardware UIKit AVPlayerLayer + Siri Remote responder (pressesBegan/pressesEnded/swipes)
+            // Captures 100% of Apple TV remote presses reliably with ZERO white focus overlay!
+            RemotePlayerHost(
+                player: player,
+                isCapturingRemote: isCapturingHardwareRemote,
+                onRemoteEvent: handleRemoteEvent
+            )
+            .ignoresSafeArea()
 
             // Minimal buffering pill
             if isPreparing || isBuffering {
@@ -140,7 +131,7 @@ struct PlayerView: View {
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             }
 
-            // Netflix-style polished custom HUD overlay
+            // Polished Vivid HUD overlay driven directly by hardware remote events
             if showHUD && !isPreparing && errorText == nil {
                 VStack {
                     // Top bar
@@ -179,164 +170,128 @@ struct PlayerView: View {
 
                     Spacer()
 
-                    // Bottom Netflix-style focusable scrubber bar & navigable controls
-                    VStack(spacing: 18) {
-                        VStack(spacing: 10) {
-                            let isScrubberFocused = focusedControl == .scrubber
-                            let activeTime = displayedTime
-                            let pct = duration > 0 ? min(1, max(0, activeTime / duration)) : 0
+                    // Bottom Scrubber & Controls bar
+                    VStack(spacing: 20) {
+                        let isScrubberFocused = (activeControl == .scrubber)
+                        let activeTime = displayedTime
+                        let pct = duration > 0 ? min(1, max(0, activeTime / duration)) : 0
 
-                            Button {
-                                if scrubPreviewTime != nil {
-                                    commitPendingScrub()
-                                } else {
-                                    togglePlayPause()
-                                }
-                            } label: {
-                                VStack(spacing: 8) {
-                                    GeometryReader { geo in
-                                        let thumbX = max(0, min(geo.size.width, geo.size.width * pct))
-                                        ZStack(alignment: .leading) {
-                                            // Floating timestamp bubble when focused/scrubbing
-                                            if isScrubberFocused {
-                                                Text(formatTime(activeTime))
-                                                    .font(.caption.monospacedDigit().weight(.bold))
-                                                    .foregroundStyle(.black)
-                                                    .padding(.horizontal, 10)
-                                                    .padding(.vertical, 4)
-                                                    .background(.white, in: Capsule())
-                                                    .shadow(color: .black.opacity(0.45), radius: 6)
-                                                    .position(
-                                                        x: min(max(36, thumbX), max(36, geo.size.width - 36)),
-                                                        y: -14
-                                                    )
-                                            }
-
-                                            Capsule()
-                                                .fill(Color.white.opacity(isScrubberFocused ? 0.34 : 0.22))
-                                                .frame(height: isScrubberFocused ? 10 : 6)
-
-                                            Capsule()
-                                                .fill(Color(red: 0.90, green: 0.08, blue: 0.14))
-                                                .frame(width: max(0, thumbX), height: isScrubberFocused ? 10 : 6)
-
-                                            Circle()
-                                                .fill(.white)
-                                                .frame(
-                                                    width: isScrubberFocused ? 22 : 14,
-                                                    height: isScrubberFocused ? 22 : 14
-                                                )
-                                                .shadow(
-                                                    color: .black.opacity(isScrubberFocused ? 0.6 : 0.3),
-                                                    radius: isScrubberFocused ? 8 : 3
-                                                )
-                                                .offset(x: max(0, thumbX - (isScrubberFocused ? 11 : 7)))
-                                        }
-                                        .frame(maxHeight: .infinity, alignment: .center)
-                                    }
-                                    .frame(height: 26)
-                                    .padding(.top, 24)
-
-                                    HStack {
+                        VStack(spacing: 8) {
+                            GeometryReader { geo in
+                                let thumbX = max(0, min(geo.size.width, geo.size.width * pct))
+                                ZStack(alignment: .leading) {
+                                    if isScrubberFocused {
                                         Text(formatTime(activeTime))
-                                            .font(.caption.monospacedDigit().weight(isScrubberFocused ? .bold : .regular))
-                                            .foregroundStyle(.white.opacity(isScrubberFocused ? 1.0 : 0.85))
-                                        Spacer()
-                                        if isScrubberFocused {
-                                            Text("◀ ▶ Scrub   ▼ Controls   ▲ Hide")
-                                                .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(.white.opacity(0.65))
-                                            Spacer()
-                                        }
-                                        Text(duration > 0 ? "-\(formatTime(max(0, duration - activeTime)))" : "--:--")
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.white.opacity(0.72))
+                                            .font(.caption.monospacedDigit().weight(.bold))
+                                            .foregroundStyle(.black)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 4)
+                                            .background(.white, in: Capsule())
+                                            .shadow(color: .black.opacity(0.5), radius: 6)
+                                            .position(
+                                                x: min(max(40, thumbX), max(40, geo.size.width - 40)),
+                                                y: -16
+                                            )
                                     }
+
+                                    Capsule()
+                                        .fill(Color.white.opacity(isScrubberFocused ? 0.34 : 0.22))
+                                        .frame(height: isScrubberFocused ? 10 : 6)
+
+                                    Capsule()
+                                        .fill(
+                                            LinearGradient(
+                                                colors: [
+                                                    Color(red: 0.96, green: 0.20, blue: 0.36),
+                                                    Color(red: 0.56, green: 0.28, blue: 0.94),
+                                                ],
+                                                startPoint: .leading,
+                                                endPoint: .trailing
+                                            )
+                                        )
+                                        .frame(width: max(0, thumbX), height: isScrubberFocused ? 10 : 6)
+
+                                    Circle()
+                                        .fill(.white)
+                                        .frame(
+                                            width: isScrubberFocused ? 22 : 14,
+                                            height: isScrubberFocused ? 22 : 14
+                                        )
+                                        .shadow(
+                                            color: .black.opacity(isScrubberFocused ? 0.6 : 0.3),
+                                            radius: isScrubberFocused ? 8 : 3
+                                        )
+                                        .offset(x: max(0, thumbX - (isScrubberFocused ? 11 : 7)))
                                 }
-                                .contentShape(Rectangle())
+                                .frame(maxHeight: .infinity, alignment: .center)
                             }
-                            .buttonStyle(NoFocusEffectButtonStyle())
-                            .focusEffectDisabled()
-                            .focused($focusedControl, equals: .scrubber)
-                            .onMoveCommand { dir in
-                                switch dir {
-                                case .left:
-                                    stepScrub(direction: -1)
-                                case .right:
-                                    stepScrub(direction: 1)
-                                case .down:
-                                    commitPendingScrub()
-                                    focusedControl = .playPause
-                                case .up:
-                                    hideHUD()
-                                @unknown default:
-                                    break
-                                }
+                            .frame(height: 26)
+                            .padding(.top, 26)
+
+                            HStack {
+                                Text(formatTime(activeTime))
+                                    .font(.caption.monospacedDigit().weight(isScrubberFocused ? .bold : .regular))
+                                    .foregroundStyle(.white.opacity(isScrubberFocused ? 1.0 : 0.85))
+                                Spacer()
+                                Text(isScrubberFocused ? "◀ ▶ Scrub (±15s)   ▼ Controls   ▲ Hide" : "▲ Timeline   ◀ ▶ Navigate   Select")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.65))
+                                Spacer()
+                                Text(duration > 0 ? "-\(formatTime(max(0, duration - activeTime)))" : "--:--")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.72))
                             }
-                            .animation(.easeOut(duration: 0.15), value: isScrubberFocused)
                         }
-                        .focusSection()
+                        .animation(.easeOut(duration: 0.14), value: isScrubberFocused)
 
-                        // Navigable transport & utility bar (reached by pressing Down from scrubber)
+                        // Transport & utility buttons (visually highlighted by activeControl)
                         HStack(spacing: 18) {
-                            Button { seekBy(-10) } label: {
-                                Label("10s", systemImage: "gobackward.10")
-                                    .font(.callout.weight(.semibold))
-                            }
-                            .buttonStyle(.bordered)
-                            .focused($focusedControl, equals: .back10)
+                            hudPill(
+                                id: .back15,
+                                icon: "gobackward.15",
+                                title: "15s"
+                            )
 
-                            Button { togglePlayPause() } label: {
-                                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.title3.weight(.bold))
-                                    .frame(width: 44, height: 28)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
-                            .focused($focusedControl, equals: .playPause)
+                            hudPill(
+                                id: .playPause,
+                                icon: isPlaying ? "pause.fill" : "play.fill",
+                                title: isPlaying ? "Pause" : "Play",
+                                isPrimary: true
+                            )
 
-                            Button { seekBy(10) } label: {
-                                Label("10s", systemImage: "goforward.10")
-                                    .font(.callout.weight(.semibold))
-                            }
-                            .buttonStyle(.bordered)
-                            .focused($focusedControl, equals: .fwd10)
+                            hudPill(
+                                id: .fwd15,
+                                icon: "goforward.15",
+                                title: "15s"
+                            )
 
                             Spacer()
 
                             if activeRequest.mediaType == "series" {
-                                Button { playNextEpisode() } label: {
-                                    Label("Next Episode", systemImage: "forward.end.fill")
-                                        .font(.callout.weight(.semibold))
-                                }
-                                .buttonStyle(.bordered)
-                                .focused($focusedControl, equals: .nextEpisode)
+                                hudPill(
+                                    id: .nextEpisode,
+                                    icon: "forward.end.fill",
+                                    title: "Next Episode"
+                                )
                             }
 
                             if !audioOptions.isEmpty || !subtitleOptions.isEmpty {
-                                Button {
-                                    showTrackSheet = true
-                                    hudHideTask?.cancel()
-                                } label: {
-                                    Label("Audio & Subs", systemImage: "captions.bubble.fill")
-                                        .font(.callout.weight(.semibold))
-                                }
-                                .buttonStyle(.bordered)
-                                .focused($focusedControl, equals: .tracks)
+                                hudPill(
+                                    id: .tracks,
+                                    icon: "captions.bubble.fill",
+                                    title: "Audio & Subs"
+                                )
                             }
 
                             if streams.count > 1 {
-                                Button { switchToNextServerManually() } label: {
-                                    Label("Switch Server", systemImage: "arrow.triangle.2.circlepath")
-                                        .font(.callout.weight(.semibold))
-                                }
-                                .buttonStyle(.bordered)
-                                .focused($focusedControl, equals: .switchServer)
+                                hudPill(
+                                    id: .switchServer,
+                                    icon: "arrow.triangle.2.circlepath",
+                                    title: "Switch Server"
+                                )
                             }
                         }
-                        .focusSection()
                     }
-                    .defaultFocus($focusedControl, .scrubber)
                     .padding(.horizontal, 68)
                     .padding(.top, 36)
                     .padding(.bottom, 48)
@@ -348,33 +303,8 @@ struct PlayerView: View {
                         )
                     )
                 }
+                .allowsHitTesting(false)
                 .transition(.opacity)
-                .onChange(of: focusedControl) { _, _ in
-                    scheduleHUDAutoHide()
-                }
-            }
-
-            if showNextEpisodePrompt && !showHUD {
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        Button { playNextEpisode() } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "forward.end.fill")
-                                Text("Next Episode")
-                                    .font(.headline)
-                            }
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 14)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.white)
-                        .foregroundStyle(.black)
-                        .padding(.trailing, 68)
-                        .padding(.bottom, 64)
-                    }
-                }
             }
         }
         .sheet(isPresented: $showTrackSheet, onDismiss: { scheduleHUDAutoHide() }) {
@@ -387,12 +317,10 @@ struct PlayerView: View {
                 onSelectSubtitle: selectSubtitle
             )
         }
-        .onPlayPauseCommand {
-            togglePlayPause()
-            revealHUD()
-        }
         .onExitCommand {
-            if showHUD {
+            if showTrackSheet {
+                showTrackSheet = false
+            } else if showHUD && errorText == nil && !isPreparing {
                 hideHUD()
             } else {
                 stopAndDismiss()
@@ -401,6 +329,218 @@ struct PlayerView: View {
         .task { await startPlaybackFlow(for: activeRequest) }
         .onDisappear { cleanup(sendFinalPulse: true) }
     }
+
+    @ViewBuilder
+    private func hudPill(id: ControlID, icon: String, title: String, isPrimary: Bool = false) -> some View {
+        let isHighlighted = (activeControl == id)
+        HStack(spacing: 9) {
+            Image(systemName: icon)
+                .font(.callout.weight(.bold))
+            Text(title)
+                .font(.callout.weight(.semibold))
+        }
+        .foregroundStyle(isHighlighted ? Color(red: 0.05, green: 0.06, blue: 0.10) : Color.white)
+        .padding(.horizontal, isPrimary ? 24 : 18)
+        .padding(.vertical, 12)
+        .background(
+            Group {
+                if isHighlighted {
+                    Capsule().fill(Color.white)
+                } else if isPrimary {
+                    Capsule().fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.95, green: 0.18, blue: 0.36),
+                                Color(red: 0.56, green: 0.24, blue: 0.92),
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                } else {
+                    Capsule().fill(Color.white.opacity(0.16))
+                }
+            }
+        )
+        .overlay(
+            Capsule().strokeBorder(
+                isHighlighted ? Color.white : Color.white.opacity(0.24),
+                lineWidth: isHighlighted ? 2 : 1
+            )
+        )
+        .shadow(color: .black.opacity(isHighlighted ? 0.55 : 0.2), radius: isHighlighted ? 14 : 4, y: isHighlighted ? 6 : 2)
+        .scaleEffect(isHighlighted ? 1.08 : 1.0)
+        .animation(.spring(response: 0.2, dampingFraction: 0.78), value: isHighlighted)
+    }
+
+    // MARK: - Hardware Remote Event State Machine
+
+    private func handleRemoteEvent(_ event: PlayerRemoteEvent) {
+        switch event {
+        case .playPause:
+            togglePlayPause()
+            revealHUD(focus: .scrubber)
+
+        case .menu:
+            if showHUD {
+                hideHUD()
+            } else {
+                stopAndDismiss()
+            }
+
+        case .leftDown:
+            if !showHUD {
+                revealHUD(focus: .scrubber)
+                beginScrubHold(direction: -1)
+            } else if activeControl == .scrubber {
+                beginScrubHold(direction: -1)
+            } else {
+                moveControlHorizontal(-1)
+            }
+
+        case .leftUp:
+            endScrubHold()
+
+        case .rightDown:
+            if !showHUD {
+                revealHUD(focus: .scrubber)
+                beginScrubHold(direction: 1)
+            } else if activeControl == .scrubber {
+                beginScrubHold(direction: 1)
+            } else {
+                moveControlHorizontal(1)
+            }
+
+        case .rightUp:
+            endScrubHold()
+
+        case .down:
+            if !showHUD {
+                revealHUD(focus: .playPause)
+            } else if activeControl == .scrubber {
+                commitPendingScrub()
+                activeControl = .playPause
+                scheduleHUDAutoHide()
+            }
+
+        case .up:
+            if !showHUD {
+                revealHUD(focus: .scrubber)
+            } else if activeControl == .scrubber {
+                hideHUD()
+            } else {
+                activeControl = .scrubber
+                scheduleHUDAutoHide()
+            }
+
+        case .select:
+            if !showHUD {
+                revealHUD(focus: .scrubber)
+            } else {
+                activateCurrentControl()
+            }
+        }
+    }
+
+    private func moveControlHorizontal(_ delta: Int) {
+        let list = visibleControls
+        guard let idx = list.firstIndex(of: activeControl) else {
+            activeControl = .playPause
+            scheduleHUDAutoHide()
+            return
+        }
+        let next = max(0, min(list.count - 1, idx + delta))
+        activeControl = list[next]
+        scheduleHUDAutoHide()
+    }
+
+    private func activateCurrentControl() {
+        switch activeControl {
+        case .scrubber:
+            if scrubPreviewTime != nil {
+                commitPendingScrub()
+            } else {
+                togglePlayPause()
+            }
+        case .back15:
+            seekBy(-15)
+        case .playPause:
+            togglePlayPause()
+        case .fwd15:
+            seekBy(15)
+        case .nextEpisode:
+            playNextEpisode()
+        case .tracks:
+            showTrackSheet = true
+            hudHideTask?.cancel()
+        case .switchServer:
+            switchToNextServerManually()
+        }
+    }
+
+    private func beginScrubHold(direction: Double) {
+        holdScrubTask?.cancel()
+        scrubStreak = 0
+        stepScrubOnce(direction: direction)
+
+        // If button stays held down, smoothly scrub forward/backward at ramping speed
+        holdScrubTask = Task {
+            try? await Task.sleep(for: .milliseconds(360))
+            while !Task.isCancelled {
+                scrubStreak = min(scrubStreak + 1, 20)
+                stepScrubOnce(direction: direction)
+                try? await Task.sleep(for: .milliseconds(160))
+            }
+        }
+    }
+
+    private func endScrubHold() {
+        holdScrubTask?.cancel()
+        holdScrubTask = nil
+        if scrubPreviewTime != nil {
+            commitPendingScrub()
+        }
+    }
+
+    private func stepScrubOnce(direction: Double) {
+        let step: Double
+        switch scrubStreak {
+        case 0...2: step = 15
+        case 3...6: step = 30
+        default: step = 60
+        }
+        let base = scrubPreviewTime ?? currentTime
+        let maxTime = duration > 0 ? max(0, duration - 1) : max(0, base + step)
+        let target = max(0, min(maxTime, base + direction * step))
+        scrubPreviewTime = target
+        scheduleHUDAutoHide()
+
+        // Commit automatically if user did a quick single tap (or swipe)
+        scrubCommitTask?.cancel()
+        scrubCommitTask = Task {
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled, holdScrubTask == nil else { return }
+            commitPendingScrub()
+        }
+    }
+
+    private func commitPendingScrub() {
+        scrubCommitTask?.cancel()
+        scrubCommitTask = nil
+        guard let target = scrubPreviewTime, let player else { return }
+        scrubPreviewTime = nil
+        scrubStreak = 0
+        currentTime = target
+        lastKnownPosition = target
+        player.seek(
+            to: CMTime(seconds: target, preferredTimescale: 600),
+            toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600),
+            toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)
+        )
+        scheduleHUDAutoHide()
+    }
+
+    // MARK: - Playback Pipeline
 
     private func startPlaybackFlow(for req: PlaybackLaunchRequest) async {
         cleanup(sendFinalPulse: false)
@@ -444,7 +584,7 @@ struct PlayerView: View {
         }
 
         streams = resp.streams
-        lastKnownPosition = resp.resumePositionSec
+        lastKnownPosition = req.startFromBeginning ? 0 : resp.resumePositionSec
         guard !streams.isEmpty else {
             isPreparing = false
             errorText = "No playable streams are available for this title right now."
@@ -480,7 +620,6 @@ struct PlayerView: View {
         }
         let asset = AVURLAsset(url: url, options: options)
         let item = AVPlayerItem(asset: asset)
-        // 15s forward buffer absorbs brief CDN jitter for uninterrupted 4K/1080p playback
         item.preferredForwardBufferDuration = 15
         item.canUseNetworkResourcesForLiveStreamingWhilePaused = true
         if let capBitrate {
@@ -520,7 +659,7 @@ struct PlayerView: View {
                     loadMediaTracks(from: asset, item: observedItem)
                     attachTimeObserver(to: avPlayer)
                     startHeartbeatLoop()
-                    revealHUD()
+                    revealHUD(focus: .scrubber)
                 case .failed:
                     probeGuardTask?.cancel()
                     failoverToNext(failedUrl: option.directUrl ?? option.url)
@@ -530,7 +669,6 @@ struct PlayerView: View {
             }
         }
 
-        // Observe real AVPlayer.timeControlStatus instead of isPlaybackLikelyToKeepUp
         timeControlObserver?.invalidate()
         timeControlObserver = avPlayer.observe(\.timeControlStatus, options: [.new]) { p, _ in
             Task { @MainActor in
@@ -547,7 +685,6 @@ struct PlayerView: View {
                     if !isPreparing {
                         isBuffering = true
                         statusText = "Buffering…"
-                        // If a 4K stream stalls >7s continuously, step down bitrate to smooth 1080p
                         stallGuardTask?.cancel()
                         stallGuardTask = Task {
                             try? await Task.sleep(for: .seconds(7))
@@ -690,75 +827,25 @@ struct PlayerView: View {
         loadStream(at: currentIndex)
     }
 
-    private func stepScrub(direction: Double) {
-        let now = Date()
-        if now.timeIntervalSince(lastScrubTick) < 0.45 {
-            scrubStreak = min(scrubStreak + 1, 20)
-        } else {
-            scrubStreak = 0
-        }
-        lastScrubTick = now
-
-        // Smooth acceleration when holding Left/Right: 10s -> 15s -> 30s -> 60s
-        let step: Double
-        switch scrubStreak {
-        case 0...2: step = 10
-        case 3...6: step = 15
-        case 7...12: step = 30
-        default: step = 60
-        }
-
-        let base = scrubPreviewTime ?? currentTime
-        let maxTime = duration > 0 ? max(0, duration - 1) : max(0, base + step)
-        let target = max(0, min(maxTime, base + direction * step))
-        scrubPreviewTime = target
-        scheduleHUDAutoHide()
-
-        scrubCommitTask?.cancel()
-        scrubCommitTask = Task {
-            try? await Task.sleep(for: .milliseconds(260))
-            guard !Task.isCancelled else { return }
-            commitPendingScrub()
-        }
-    }
-
-    private func commitPendingScrub() {
-        scrubCommitTask?.cancel()
-        scrubCommitTask = nil
-        guard let target = scrubPreviewTime, let player else { return }
-        scrubPreviewTime = nil
-        scrubStreak = 0
-        currentTime = target
-        lastKnownPosition = target
-        player.seek(
-            to: CMTime(seconds: target, preferredTimescale: 600),
-            toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600),
-            toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)
-        )
-        scheduleHUDAutoHide()
-    }
-
     private func revealHUD(focus target: ControlID = .scrubber) {
+        activeControl = target
         withAnimation(.easeInOut(duration: 0.2)) { showHUD = true }
-        focusedControl = target
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-            focusedControl = target
-        }
         scheduleHUDAutoHide()
     }
 
     private func hideHUD() {
+        holdScrubTask?.cancel()
+        holdScrubTask = nil
         commitPendingScrub()
         hudHideTask?.cancel()
-        focusedControl = nil
-        withAnimation(.easeOut(duration: 0.25)) { showHUD = false }
+        withAnimation(.easeOut(duration: 0.22)) { showHUD = false }
     }
 
     private func scheduleHUDAutoHide() {
         hudHideTask?.cancel()
         hudHideTask = Task {
             try? await Task.sleep(for: .seconds(5.0))
-            guard !Task.isCancelled, isPlaying, !showTrackSheet else { return }
+            guard !Task.isCancelled, isPlaying, !showTrackSheet, holdScrubTask == nil else { return }
             hideHUD()
         }
     }
@@ -803,6 +890,7 @@ struct PlayerView: View {
         hudHideTask?.cancel()
         probeGuardTask?.cancel()
         stallGuardTask?.cancel()
+        holdScrubTask?.cancel()
         scrubCommitTask?.cancel()
         scrubPreviewTime = nil
         if let obs = timeObserver, let p = player {
@@ -893,34 +981,165 @@ private struct TrackSelectionSheet: View {
     }
 }
 
-/// Completely invisible button style so tvOS never draws a system white focus overlay.
-private struct NoFocusEffectButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+/// Hardware-level UIViewController hosting AVPlayerLayer + Siri Remote button/swipe capture.
+private struct RemotePlayerHost: UIViewControllerRepresentable {
+    let player: AVPlayer?
+    let isCapturingRemote: Bool
+    let onRemoteEvent: (PlayerRemoteEvent) -> Void
+
+    func makeUIViewController(context: Context) -> RemotePlayerViewController {
+        let vc = RemotePlayerViewController()
+        vc.onRemoteEvent = onRemoteEvent
+        vc.isCapturingRemote = isCapturingRemote
+        vc.setPlayer(player)
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: RemotePlayerViewController, context: Context) {
+        uiViewController.onRemoteEvent = onRemoteEvent
+        uiViewController.isCapturingRemote = isCapturingRemote
+        uiViewController.setPlayer(player)
+        if isCapturingRemote && !uiViewController.isFirstResponder {
+            DispatchQueue.main.async {
+                uiViewController.becomeFirstResponder()
+            }
+        }
     }
 }
 
-/// Pure non-focusable AVPlayerLayer view so tvOS Siri Remote focus stays on SwiftUI HUD controls.
-private struct PlayerLayerSurface: UIViewRepresentable {
-    let player: AVPlayer
+final class RemotePlayerViewController: UIViewController {
+    var onRemoteEvent: ((PlayerRemoteEvent) -> Void)?
+    var isCapturingRemote: Bool = false
 
-    final class PlayerUIView: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-    }
+    private let playerLayer = AVPlayerLayer()
 
-    func makeUIView(context: Context) -> PlayerUIView {
-        let v = PlayerUIView()
-        v.backgroundColor = .black
-        v.isUserInteractionEnabled = false
-        v.playerLayer.videoGravity = .resizeAspect
-        v.playerLayer.player = player
-        return v
-    }
+    override var canBecomeFirstResponder: Bool { isCapturingRemote }
 
-    func updateUIView(_ uiView: PlayerUIView, context: Context) {
-        if uiView.playerLayer.player !== player {
-            uiView.playerLayer.player = player
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        playerLayer.videoGravity = .resizeAspect
+        view.layer.addSublayer(playerLayer)
+
+        for (dir, event): (UISwipeGestureRecognizer.Direction, PlayerRemoteEvent) in [
+            (.left, .leftDown),
+            (.right, .rightDown),
+            (.up, .up),
+            (.down, .down),
+        ] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(handleSwipe(_:)))
+            swipe.direction = dir
+            view.addGestureRecognizer(swipe)
+            _ = event
         }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if isCapturingRemote {
+            becomeFirstResponder()
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        playerLayer.frame = view.bounds
+    }
+
+    func setPlayer(_ player: AVPlayer?) {
+        if playerLayer.player !== player {
+            playerLayer.player = player
+        }
+    }
+
+    @objc private func handleSwipe(_ gr: UISwipeGestureRecognizer) {
+        guard isCapturingRemote else { return }
+        switch gr.direction {
+        case .left:
+            onRemoteEvent?(.leftDown)
+            onRemoteEvent?(.leftUp)
+        case .right:
+            onRemoteEvent?(.rightDown)
+            onRemoteEvent?(.rightUp)
+        case .up:
+            onRemoteEvent?(.up)
+        case .down:
+            onRemoteEvent?(.down)
+        default:
+            break
+        }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard isCapturingRemote else {
+            super.pressesBegan(presses, with: event)
+            return
+        }
+        var handled = false
+        for press in presses {
+            switch press.type {
+            case .leftArrow:
+                onRemoteEvent?(.leftDown)
+                handled = true
+            case .rightArrow:
+                onRemoteEvent?(.rightDown)
+                handled = true
+            case .upArrow:
+                onRemoteEvent?(.up)
+                handled = true
+            case .downArrow:
+                onRemoteEvent?(.down)
+                handled = true
+            case .select:
+                onRemoteEvent?(.select)
+                handled = true
+            case .playPause:
+                onRemoteEvent?(.playPause)
+                handled = true
+            case .menu:
+                onRemoteEvent?(.menu)
+                handled = true
+            default:
+                break
+            }
+        }
+        if !handled {
+            super.pressesBegan(presses, with: event)
+        }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard isCapturingRemote else {
+            super.pressesEnded(presses, with: event)
+            return
+        }
+        var handled = false
+        for press in presses {
+            switch press.type {
+            case .leftArrow:
+                onRemoteEvent?(.leftUp)
+                handled = true
+            case .rightArrow:
+                onRemoteEvent?(.rightUp)
+                handled = true
+            default:
+                break
+            }
+        }
+        if !handled {
+            super.pressesEnded(presses, with: event)
+        }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard isCapturingRemote else {
+            super.pressesCancelled(presses, with: event)
+            return
+        }
+        for press in presses {
+            if press.type == .leftArrow { onRemoteEvent?(.leftUp) }
+            if press.type == .rightArrow { onRemoteEvent?(.rightUp) }
+        }
+        super.pressesCancelled(presses, with: event)
     }
 }

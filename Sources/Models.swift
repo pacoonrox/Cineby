@@ -20,6 +20,8 @@ struct MediaItem: Identifiable, Codable, Hashable {
     let releaseDate: String?
     let isUnreleased: Bool?
     let imdbRating: String?
+    let voteCount: Int?
+    let genreIds: [Int]?
     let description: String?
     let runtime: String?
     let genres: [String]?
@@ -244,4 +246,41 @@ struct PlaybackLaunchRequest: Identifiable, Hashable {
     let episodeTitle: String?
     let nextSeason: Int?
     let nextEpisode: Int?
+    let startFromBeginning: Bool
+
+    init(
+        contentId: String,
+        mediaType: String,
+        title: String,
+        poster: String?,
+        season: Int?,
+        episode: Int?,
+        episodeTitle: String?,
+        nextSeason: Int?,
+        nextEpisode: Int?,
+        startFromBeginning: Bool = false
+    ) {
+        self.contentId = contentId
+        self.mediaType = mediaType
+        self.title = title
+        self.poster = poster
+        self.season = season
+        self.episode = episode
+        self.episodeTitle = episodeTitle
+        self.nextSeason = nextSeason
+        self.nextEpisode = nextEpisode
+        self.startFromBeginning = startFromBeginning
+    }
+}
+
+enum NavDestination: Identifiable, Hashable {
+    case collection(CollectionBrowseTarget)
+    case detail(MediaItem, initialSeason: Int? = nil, initialEpisode: Int? = nil)
+
+    var id: String {
+        switch self {
+        case .collection(let t): return "col-\(t.id.uuidString)"
+        case .detail(let m, let s, let e): return "det-\(m.id)-\(s ?? 0)-\(e ?? 0)"
+        }
+    }
 }

@@ -3,6 +3,8 @@ import SwiftUI
 struct DetailView: View {
     @EnvironmentObject private var api: CompanionAPI
     let item: MediaItem
+    var initialSeason: Int? = nil
+    var initialEpisode: Int? = nil
     let onPlay: (PlaybackLaunchRequest) -> Void
     let onSelectRecommendation: (MediaItem) -> Void
     let onDismiss: () -> Void
@@ -15,6 +17,18 @@ struct DetailView: View {
 
     private var meta: MediaItem { details?.meta ?? item }
 
+    private var activeResumeEpisode: EpisodeItem? {
+        guard meta.isSeries else { return nil }
+        let s = initialSeason ?? details?.resume?.season ?? 0
+        let e = initialEpisode ?? details?.resume?.episode ?? 0
+        guard s > 0, e > 0 else { return nil }
+        return episodes.first(where: { $0.season == s && $0.episode == e })
+    }
+
+    private var hasResumeProgress: Bool {
+        (details?.resume?.position_sec ?? 0) > 5
+    }
+
     private var primaryButtonTitle: String {
         if let resume = details?.resume {
             if let code = resume.episodeCode {
@@ -23,6 +37,9 @@ struct DetailView: View {
             if resume.position_sec > 5 {
                 return "Resume"
             }
+        }
+        if let s = initialSeason, let e = initialEpisode {
+            return String(format: "Play S%02dE%02d", s, e)
         }
         return meta.isSeries ? "Play S01E01" : "Play"
     }
@@ -116,7 +133,33 @@ struct DetailView: View {
                                 .lineLimit(1)
                         }
 
-                        if let desc = meta.description, !desc.isEmpty {
+                        if let ep = activeResumeEpisode {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 10) {
+                                    Text(ep.code)
+                                        .font(.caption.weight(.heavy))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 3)
+                                        .background(Color(red: 0.56, green: 0.24, blue: 0.92).opacity(0.85), in: Capsule())
+                                    Text(ep.title)
+                                        .font(.headline.weight(.bold))
+                                        .foregroundStyle(.white)
+                                    if let resume = details?.resume, resume.position_sec > 5 {
+                                        Text("· \(resume.remainingText)")
+                                            .font(.callout.weight(.medium))
+                                            .foregroundStyle(.white.opacity(0.75))
+                                    }
+                                }
+                                if !ep.overview.isEmpty {
+                                    Text(ep.overview)
+                                        .font(.callout)
+                                        .foregroundStyle(.white.opacity(0.88))
+                                        .lineLimit(3)
+                                        .frame(maxWidth: 860, alignment: .leading)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        } else if let desc = meta.description, !desc.isEmpty {
                             Text(desc)
                                 .font(.callout)
                                 .foregroundStyle(.white.opacity(0.88))
@@ -144,7 +187,7 @@ struct DetailView: View {
                                 .padding(.vertical, 12)
                                 .background(Color.white.opacity(0.14), in: Capsule())
                             } else {
-                                Button { launchPrimary() } label: {
+                                Button { launchPrimary(startFromBeginning: false) } label: {
                                     HStack(spacing: 10) {
                                         Image(systemName: "play.fill")
                                             .font(.system(size: 18, weight: .bold))
@@ -156,6 +199,20 @@ struct DetailView: View {
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
+
+                                if hasResumeProgress {
+                                    Button { launchPrimary(startFromBeginning: true) } label: {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: "arrow.counterclockwise")
+                                                .font(.system(size: 16, weight: .semibold))
+                                            Text("Start from Beginning")
+                                                .font(.system(size: 18, weight: .medium))
+                                        }
+                                        .padding(.horizontal, 18)
+                                        .padding(.vertical, 10)
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
                             }
 
                             Button { toggleFavorite() } label: {
@@ -344,11 +401,13 @@ struct DetailView: View {
 
     private func loadInitial() async {
         let type = item.isSeries ? "series" : "movie"
-        if let resp = try? await api.fetchDetails(type: type, id: item.id) {
+        if let resp = try? await api.fetchDetails(type: type, id: item.id, season: initialSeason) {
             details = resp
             episodes = resp.episodes
             isFavorite = resp.isFavorite ?? false
-            if let s = resp.resume?.season, s > 0 {
+            if let s = initialSeason, s > 0 {
+                selectedSeason = s
+            } else if let s = resp.resume?.season, s > 0 {
                 selectedSeason = s
             } else if let first = resp.meta.seasons?.first?.seasonNumber {
                 selectedSeason = first
@@ -376,10 +435,10 @@ struct DetailView: View {
         isLoadingSeason = false
     }
 
-    private func launchPrimary() {
+    private func launchPrimary(startFromBeginning: Bool = false) {
         if meta.isSeries {
-            let s = details?.resume?.season ?? episodes.first?.season ?? 1
-            let e = details?.resume?.episode ?? episodes.first?.episode ?? 1
+            let s = initialSeason ?? details?.resume?.season ?? episodes.first?.season ?? 1
+            let e = initialEpisode ?? details?.resume?.episode ?? episodes.first?.episode ?? 1
             let epObj = episodes.first(where: { $0.season == s && $0.episode == e })
             onPlay(PlaybackLaunchRequest(
                 contentId: meta.id,
@@ -390,7 +449,8 @@ struct DetailView: View {
                 episode: e,
                 episodeTitle: epObj?.title,
                 nextSeason: s,
-                nextEpisode: e + 1
+                nextEpisode: e + 1,
+                startFromBeginning: startFromBeginning
             ))
         } else {
             onPlay(PlaybackLaunchRequest(
@@ -402,7 +462,8 @@ struct DetailView: View {
                 episode: nil,
                 episodeTitle: nil,
                 nextSeason: nil,
-                nextEpisode: nil
+                nextEpisode: nil,
+                startFromBeginning: startFromBeginning
             ))
         }
     }

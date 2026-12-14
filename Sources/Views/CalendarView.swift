@@ -52,6 +52,8 @@ struct CalendarView: View {
                                     releaseDate: ev.releaseDate,
                                     isUnreleased: nil,
                                     imdbRating: nil,
+                                    voteCount: nil,
+                                    genreIds: nil,
                                     description: ev.label,
                                     runtime: nil,
                                     genres: nil,

@@ -14,8 +14,17 @@ struct DetailView: View {
     @State private var episodes: [EpisodeItem] = []
     @State private var isLoadingSeason = false
     @State private var isFavorite = false
+    @State private var showResumePrompt = false
 
     private var meta: MediaItem { details?.meta ?? item }
+
+    private var formattedResumeClock: String {
+        let secs = Int(details?.resume?.position_sec ?? 0)
+        let h = secs / 3600
+        let m = (secs % 3600) / 60
+        let s = secs % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
 
     private var activeResumeEpisode: EpisodeItem? {
         guard meta.isSeries else { return nil }
@@ -187,7 +196,13 @@ struct DetailView: View {
                                 .padding(.vertical, 12)
                                 .background(Color.white.opacity(0.14), in: Capsule())
                             } else {
-                                Button { launchPrimary(startFromBeginning: false) } label: {
+                                Button {
+                                    if hasResumeProgress {
+                                        showResumePrompt = true
+                                    } else {
+                                        launchPrimary(startFromBeginning: false)
+                                    }
+                                } label: {
                                     HStack(spacing: 10) {
                                         Image(systemName: "play.fill")
                                             .font(.system(size: 18, weight: .bold))
@@ -199,19 +214,18 @@ struct DetailView: View {
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
-
-                                if hasResumeProgress {
-                                    Button { launchPrimary(startFromBeginning: true) } label: {
-                                        HStack(spacing: 8) {
-                                            Image(systemName: "arrow.counterclockwise")
-                                                .font(.system(size: 16, weight: .semibold))
-                                            Text("Start from Beginning")
-                                                .font(.system(size: 18, weight: .medium))
-                                        }
-                                        .padding(.horizontal, 18)
-                                        .padding(.vertical, 10)
+                                .confirmationDialog(
+                                    "Would you like to resume or start from the beginning?",
+                                    isPresented: $showResumePrompt,
+                                    titleVisibility: .visible
+                                ) {
+                                    Button("Resume at \(formattedResumeClock)") {
+                                        launchPrimary(startFromBeginning: false)
                                     }
-                                    .buttonStyle(.bordered)
+                                    Button("Start from Beginning") {
+                                        launchPrimary(startFromBeginning: true)
+                                    }
+                                    Button("Cancel", role: .cancel) {}
                                 }
                             }
 
@@ -261,76 +275,105 @@ struct DetailView: View {
                         if isLoadingSeason {
                             ProgressView().padding(.horizontal, 80)
                         } else {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                LazyHStack(spacing: 28) {
-                                    ForEach(episodes) { ep in
-                                        VStack(alignment: .leading, spacing: 12) {
-                                            Button { launchEpisode(ep) } label: {
-                                                ZStack(alignment: .bottomLeading) {
-                                                    AsyncImage(url: URL(string: ep.still ?? meta.background ?? "")) { phase in
-                                                        if let img = phase.image {
-                                                            img.resizable().aspectRatio(contentMode: .fill)
-                                                        } else {
-                                                            Color(white: 0.14)
+                            ScrollViewReader { epProxy in
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    LazyHStack(spacing: 28) {
+                                        ForEach(episodes) { ep in
+                                            let isCurrentEp = (activeResumeEpisode?.id == ep.id)
+                                            VStack(alignment: .leading, spacing: 12) {
+                                                Button { launchEpisode(ep) } label: {
+                                                    ZStack(alignment: .bottomLeading) {
+                                                        AsyncImage(url: URL(string: ep.still ?? meta.background ?? "")) { phase in
+                                                            if let img = phase.image {
+                                                                img.resizable().aspectRatio(contentMode: .fill)
+                                                            } else {
+                                                                Color(white: 0.14)
+                                                            }
                                                         }
+                                                        .frame(width: 390, height: 219)
+                                                        .clipped()
+                                                        .overlay(
+                                                            LinearGradient(
+                                                                colors: [.clear, .black.opacity(0.75)],
+                                                                startPoint: .center,
+                                                                endPoint: .bottom
+                                                            )
+                                                        )
+
+                                                        HStack(spacing: 10) {
+                                                            Text(ep.code)
+                                                                .font(.caption.weight(.bold))
+                                                                .padding(.horizontal, 9)
+                                                                .padding(.vertical, 3)
+                                                                .background(
+                                                                    isCurrentEp
+                                                                        ? Color(red: 0.56, green: 0.24, blue: 0.92)
+                                                                        : Color.black.opacity(0.65),
+                                                                    in: Capsule()
+                                                                )
+                                                            if isCurrentEp {
+                                                                Text("CURRENT")
+                                                                    .font(.caption2.weight(.heavy))
+                                                                    .padding(.horizontal, 8)
+                                                                    .padding(.vertical, 3)
+                                                                    .background(Color(red: 0.95, green: 0.18, blue: 0.36), in: Capsule())
+                                                            } else if ep.isComingSoon {
+                                                                Text("UPCOMING")
+                                                                    .font(.caption2.weight(.heavy))
+                                                                    .padding(.horizontal, 8)
+                                                                    .padding(.vertical, 3)
+                                                                    .background(Color(red: 0.90, green: 0.30, blue: 0.15), in: Capsule())
+                                                            } else if ep.runtime > 0 {
+                                                                Text("\(ep.runtime)m")
+                                                                    .font(.caption.weight(.medium))
+                                                                    .foregroundStyle(.white.opacity(0.88))
+                                                            }
+                                                            Spacer()
+                                                            if let r = ep.rating, !r.isEmpty {
+                                                                Label(r, systemImage: "star.fill")
+                                                                    .font(.caption.weight(.semibold))
+                                                                    .foregroundStyle(.yellow)
+                                                            }
+                                                        }
+                                                        .padding(14)
                                                     }
                                                     .frame(width: 390, height: 219)
-                                                    .clipped()
-                                                    .overlay(
-                                                        LinearGradient(
-                                                            colors: [.clear, .black.opacity(0.75)],
-                                                            startPoint: .center,
-                                                            endPoint: .bottom
-                                                        )
-                                                    )
-
-                                                    HStack(spacing: 10) {
-                                                        Text(ep.code)
-                                                            .font(.caption.weight(.bold))
-                                                            .padding(.horizontal, 9)
-                                                            .padding(.vertical, 3)
-                                                            .background(Color.black.opacity(0.65), in: Capsule())
-                                                        if ep.isComingSoon {
-                                                            Text("UPCOMING")
-                                                                .font(.caption2.weight(.heavy))
-                                                                .padding(.horizontal, 8)
-                                                                .padding(.vertical, 3)
-                                                                .background(Color(red: 0.90, green: 0.30, blue: 0.15), in: Capsule())
-                                                        } else if ep.runtime > 0 {
-                                                            Text("\(ep.runtime)m")
-                                                                .font(.caption.weight(.medium))
-                                                                .foregroundStyle(.white.opacity(0.88))
-                                                        }
-                                                        Spacer()
-                                                        if let r = ep.rating, !r.isEmpty {
-                                                            Label(r, systemImage: "star.fill")
-                                                                .font(.caption.weight(.semibold))
-                                                                .foregroundStyle(.yellow)
-                                                        }
-                                                    }
-                                                    .padding(14)
                                                 }
-                                                .frame(width: 390, height: 219)
-                                            }
-                                            .buttonStyle(InfuseFocusStyle(cornerRadius: 18, scale: 1.05))
+                                                .buttonStyle(InfuseFocusStyle(cornerRadius: 18, scale: 1.05))
 
-                                            Text(ep.title)
-                                                .font(.headline)
-                                                .lineLimit(1)
-                                                .frame(width: 390, alignment: .leading)
-
-                                            if !ep.overview.isEmpty {
-                                                Text(ep.overview)
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(2)
+                                                Text(ep.title)
+                                                    .font(.headline)
+                                                    .lineLimit(1)
                                                     .frame(width: 390, alignment: .leading)
+
+                                                if !ep.overview.isEmpty {
+                                                    Text(ep.overview)
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(2)
+                                                        .frame(width: 390, alignment: .leading)
+                                                }
                                             }
+                                            .id(ep.id)
+                                        }
+                                    }
+                                    .padding(.horizontal, 80)
+                                    .padding(.vertical, 14)
+                                }
+                                .onAppear {
+                                    if let cur = activeResumeEpisode {
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                            epProxy.scrollTo(cur.id, anchor: .leading)
                                         }
                                     }
                                 }
-                                .padding(.horizontal, 80)
-                                .padding(.vertical, 14)
+                                .onChange(of: episodes.count) { _, _ in
+                                    if let cur = activeResumeEpisode {
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                            epProxy.scrollTo(cur.id, anchor: .leading)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

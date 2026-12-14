@@ -125,6 +125,10 @@ enum BrandPalette {
             return [Color(red: 0.86, green: 0.10, blue: 0.28), Color(red: 0.48, green: 0.06, blue: 0.22), Color(red: 0.18, green: 0.04, blue: 0.12)]
         case "starz":
             return [Color(red: 0.18, green: 0.50, blue: 0.72), Color(red: 0.16, green: 0.22, blue: 0.48), Color(red: 0.08, green: 0.08, blue: 0.20)]
+        case "hallmark":
+            return [Color(red: 0.48, green: 0.18, blue: 0.68), Color(red: 0.66, green: 0.34, blue: 0.48), Color(red: 0.22, green: 0.10, blue: 0.32)]
+        case "hallmark mystery":
+            return [Color(red: 0.58, green: 0.12, blue: 0.36), Color(red: 0.28, green: 0.10, blue: 0.38), Color(red: 0.10, green: 0.06, blue: 0.18)]
         case "marvel studios":
             return [Color(red: 0.90, green: 0.12, blue: 0.16), Color(red: 0.56, green: 0.08, blue: 0.14), Color(red: 0.18, green: 0.04, blue: 0.07)]
         case "pixar":
@@ -152,7 +156,8 @@ enum BrandPalette {
         switch name.lowercased() {
         case "apple tv+": return Color(red: 0.60, green: 0.82, blue: 1.0)
         case "netflix", "marvel studios", "showtime": return Color(red: 1.0, green: 0.28, blue: 0.36)
-        case "hbo": return Color(red: 0.76, green: 0.46, blue: 1.0)
+        case "hbo", "hallmark": return Color(red: 0.86, green: 0.62, blue: 1.0)
+        case "hallmark mystery": return Color(red: 0.98, green: 0.36, blue: 0.58)
         case "disney+", "disney", "paramount+", "paramount", "dc": return Color(red: 0.28, green: 0.76, blue: 1.0)
         case "prime video": return Color(red: 0.20, green: 0.90, blue: 0.96)
         case "hulu": return Color(red: 0.24, green: 0.98, blue: 0.58)
@@ -174,6 +179,8 @@ enum BrandPalette {
         case "marvel studios": return "flame.fill"
         case "pixar": return "lamp.desk.fill"
         case "a24": return "film.stack.fill"
+        case "hallmark": return "crown.fill"
+        case "hallmark mystery": return "magnifyingglass.circle.fill"
         default: return isNetwork ? "tv.fill" : "film.fill"
         }
     }

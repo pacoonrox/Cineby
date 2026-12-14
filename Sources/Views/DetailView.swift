@@ -183,8 +183,8 @@ struct DetailView: View {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 LazyHStack(spacing: 28) {
                                     ForEach(episodes) { ep in
-                                        Button { launchEpisode(ep) } label: {
-                                            VStack(alignment: .leading, spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 12) {
+                                            Button { launchEpisode(ep) } label: {
                                                 ZStack(alignment: .bottomLeading) {
                                                     AsyncImage(url: URL(string: ep.still ?? meta.background ?? "")) { phase in
                                                         if let img = phase.image {
@@ -197,7 +197,7 @@ struct DetailView: View {
                                                     .clipped()
                                                     .overlay(
                                                         LinearGradient(
-                                                            colors: [.clear, .black.opacity(0.68)],
+                                                            colors: [.clear, .black.opacity(0.75)],
                                                             startPoint: .center,
                                                             endPoint: .bottom
                                                         )
@@ -206,13 +206,13 @@ struct DetailView: View {
                                                     HStack(spacing: 10) {
                                                         Text(ep.code)
                                                             .font(.caption.weight(.bold))
-                                                            .padding(.horizontal, 8)
+                                                            .padding(.horizontal, 9)
                                                             .padding(.vertical, 3)
                                                             .background(Color.black.opacity(0.65), in: Capsule())
                                                         if ep.runtime > 0 {
                                                             Text("\(ep.runtime)m")
-                                                                .font(.caption)
-                                                                .foregroundStyle(.white.opacity(0.85))
+                                                                .font(.caption.weight(.medium))
+                                                                .foregroundStyle(.white.opacity(0.88))
                                                         }
                                                         Spacer()
                                                         if let r = ep.rating, !r.isEmpty {
@@ -221,25 +221,25 @@ struct DetailView: View {
                                                                 .foregroundStyle(.yellow)
                                                         }
                                                     }
-                                                    .padding(12)
+                                                    .padding(14)
                                                 }
-                                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                                .frame(width: 390, height: 219)
+                                            }
+                                            .buttonStyle(InfuseFocusStyle(cornerRadius: 18, scale: 1.05))
 
-                                                Text(ep.title)
-                                                    .font(.headline)
-                                                    .lineLimit(1)
+                                            Text(ep.title)
+                                                .font(.headline)
+                                                .lineLimit(1)
+                                                .frame(width: 390, alignment: .leading)
+
+                                            if !ep.overview.isEmpty {
+                                                Text(ep.overview)
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(2)
                                                     .frame(width: 390, alignment: .leading)
-
-                                                if !ep.overview.isEmpty {
-                                                    Text(ep.overview)
-                                                        .font(.caption)
-                                                        .foregroundStyle(.secondary)
-                                                        .lineLimit(3)
-                                                        .frame(width: 390, alignment: .leading)
-                                                }
                                             }
                                         }
-                                        .buttonStyle(.card)
                                     }
                                 }
                                 .padding(.horizontal, 80)

@@ -21,7 +21,7 @@ struct HomeView: View {
                                 contentId: hero.id,
                                 mediaType: hero.isSeries ? "series" : "movie",
                                 title: hero.name,
-                                poster: hero.poster,
+                                poster: hero.background ?? hero.poster,
                                 season: hero.isSeries ? 1 : nil,
                                 episode: hero.isSeries ? 1 : nil,
                                 episodeTitle: nil,
@@ -227,66 +227,79 @@ private struct ProgressShelfView: View {
     let onPlay: (ProgressEntry) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 18) {
             Text(title)
                 .font(.title3.weight(.bold))
                 .padding(.horizontal, 72)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 32) {
+                LazyHStack(spacing: 34) {
                     ForEach(entries) { entry in
                         Button { onPlay(entry) } label: {
-                            VStack(alignment: .leading, spacing: 10) {
-                                ZStack(alignment: .bottomLeading) {
-                                    AsyncImage(url: URL(string: entry.poster ?? "")) { phase in
-                                        if let img = phase.image {
-                                            img.resizable().aspectRatio(contentMode: .fill)
-                                        } else {
-                                            Color(white: 0.14)
-                                        }
+                            ZStack(alignment: .bottomLeading) {
+                                AsyncImage(url: URL(string: entry.poster ?? "")) { phase in
+                                    if let img = phase.image {
+                                        img.resizable().aspectRatio(contentMode: .fill)
+                                    } else {
+                                        Color(white: 0.12)
                                     }
-                                    .frame(width: 400, height: 225)
-                                    .clipped()
-                                    .overlay(
-                                        LinearGradient(
-                                            colors: [.clear, .black.opacity(0.72)],
-                                            startPoint: .center,
-                                            endPoint: .bottom
-                                        )
+                                }
+                                .frame(width: 420, height: 236)
+                                .clipped()
+                                .overlay(
+                                    LinearGradient(
+                                        colors: [
+                                            .clear,
+                                            .black.opacity(0.28),
+                                            .black.opacity(0.86),
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
                                     )
+                                )
+
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 8) {
+                                        if let code = entry.episodeCode {
+                                            Text(code)
+                                                .font(.caption2.weight(.bold))
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3)
+                                                .background(Color.white.opacity(0.22), in: Capsule())
+                                        }
+                                        Text(entry.remainingText)
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(.white.opacity(0.78))
+                                    }
+
+                                    Text(entry.title.isEmpty ? entry.content_id : entry.title)
+                                        .font(.headline.weight(.bold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
 
                                     if entry.progressFraction > 0.01 {
                                         GeometryReader { geo in
                                             ZStack(alignment: .leading) {
-                                                Capsule().fill(Color.white.opacity(0.25))
+                                                Capsule().fill(Color.white.opacity(0.26))
                                                 Capsule()
-                                                    .fill(Color(red: 0.95, green: 0.14, blue: 0.20))
-                                                    .frame(width: geo.size.width * entry.progressFraction)
+                                                    .fill(Color(red: 0.95, green: 0.12, blue: 0.18))
+                                                    .frame(width: max(8, geo.size.width * entry.progressFraction))
                                             }
                                         }
-                                        .frame(height: 5)
-                                        .padding(.horizontal, 14)
-                                        .padding(.bottom, 12)
+                                        .frame(height: 4)
+                                        .padding(.top, 4)
                                     }
                                 }
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-                                Text(entry.title.isEmpty ? entry.content_id : entry.title)
-                                    .font(.headline)
-                                    .lineLimit(1)
-                                    .frame(width: 400, alignment: .leading)
-
-                                Text(entry.remainingText)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                .padding(.horizontal, 20)
+                                .padding(.bottom, 16)
                             }
+                            .frame(width: 420, height: 236)
                         }
-                        .buttonStyle(.card)
+                        .buttonStyle(InfuseFocusStyle(cornerRadius: 20, scale: 1.05))
                     }
                 }
                 .padding(.horizontal, 72)
-                .padding(.vertical, 16)
+                .padding(.vertical, 24)
             }
         }
     }
@@ -335,11 +348,10 @@ struct PosterCardButton: View {
                     }
                 }
             }
-            .frame(width: 220, height: 330)
+            .frame(width: 214, height: 321)
             .clipped()
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.card)
+        .buttonStyle(InfuseFocusStyle(cornerRadius: 18, scale: 1.07))
     }
 }
 
@@ -356,33 +368,29 @@ private struct BrandTileStripView: View {
                 .padding(.horizontal, 72)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 24) {
+                LazyHStack(spacing: 26) {
                     ForEach(names, id: \.self) { name in
                         Button { onSelect(name) } label: {
                             ZStack {
                                 LinearGradient(
-                                    colors: [accent.opacity(0.95), Color(white: 0.10)],
+                                    colors: BrandPalette.gradient(for: name),
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )
                                 Text(name)
-                                    .font(.headline.weight(.bold))
+                                    .font(.title3.weight(.bold))
+                                    .tracking(-0.3)
                                     .foregroundStyle(.white)
                                     .multilineTextAlignment(.center)
                                     .padding(.horizontal, 18)
                             }
-                            .frame(width: 260, height: 118)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
-                            )
+                            .frame(width: 256, height: 108)
                         }
-                        .buttonStyle(.card)
+                        .buttonStyle(InfuseFocusStyle(cornerRadius: 20, scale: 1.06))
                     }
                 }
                 .padding(.horizontal, 72)
-                .padding(.vertical, 14)
+                .padding(.vertical, 20)
             }
         }
     }

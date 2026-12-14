@@ -10,8 +10,81 @@ enum AvatarPalette {
         ("slate", "Silver", [Color(red: 0.42, green: 0.48, blue: 0.58), Color(red: 0.18, green: 0.22, blue: 0.28)]),
     ]
 
+    /// Classic Netflix-style stylized icon avatars (zero Disney!)
+    static let classicIcons: [(id: String, name: String, emoji: String, color: String)] = [
+        ("emoji:😎", "Classic Shades", "😎", "blue"),
+        ("emoji:🤖", "Bot", "🤖", "teal"),
+        ("emoji:🥷", "Ninja", "🥷", "slate"),
+        ("emoji:🐼", "Panda", "🐼", "emerald"),
+        ("emoji:🦊", "Fox", "🦊", "amber"),
+        ("emoji:🐱", "Cat", "🐱", "crimson"),
+        ("emoji:👽", "Alien", "👽", "emerald"),
+        ("emoji:🚀", "Rocket", "🚀", "blue"),
+        ("emoji:🔥", "Flame", "🔥", "amber"),
+        ("emoji:🍿", "Popcorn", "🍿", "crimson"),
+        ("emoji:👑", "Crown", "👑", "amber"),
+        ("emoji:⚡", "Bolt", "⚡", "teal"),
+    ]
+
     static func gradient(for id: String?) -> [Color] {
         options.first(where: { $0.id == id })?.colors ?? options[0].colors
+    }
+}
+
+/// Renders a user's profile avatar (Netflix/Prime/HBO/Apple TV+ portrait, classic emoji icon, or sleek person icon).
+struct ProfileAvatarView: View {
+    let avatarUrl: String?
+    let avatarColor: String?
+    let fallbackInitials: String?
+    let size: CGFloat
+    var usePersonGlyphWhenEmpty: Bool = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: AvatarPalette.gradient(for: avatarColor),
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
+            if let urlStr = avatarUrl, urlStr.hasPrefix("http"), let url = URL(string: urlStr) {
+                AsyncImage(url: url) { phase in
+                    if let img = phase.image {
+                        img.resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        fallbackContent
+                    }
+                }
+                .clipShape(Circle())
+            } else if let urlStr = avatarUrl, urlStr.hasPrefix("emoji:") {
+                Text(String(urlStr.dropFirst(6)))
+                    .font(.system(size: size * 0.52))
+            } else {
+                fallbackContent
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+    }
+
+    @ViewBuilder
+    private var fallbackContent: some View {
+        if usePersonGlyphWhenEmpty {
+            Image(systemName: "person.fill")
+                .font(.system(size: size * 0.44, weight: .semibold))
+                .foregroundStyle(.white)
+        } else if let initials = fallbackInitials, !initials.isEmpty {
+            Text(initials)
+                .font(.system(size: size * 0.34, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+        } else {
+            Image(systemName: "person.fill")
+                .font(.system(size: size * 0.44, weight: .semibold))
+                .foregroundStyle(.white)
+        }
     }
 }
 
@@ -51,21 +124,12 @@ struct ProfilePickerOverlay: View {
                             }
                         } label: {
                             VStack(spacing: 18) {
-                                ZStack {
-                                    Circle()
-                                        .fill(
-                                            LinearGradient(
-                                                colors: AvatarPalette.gradient(for: profile.avatar_color),
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                        )
-                                        .frame(width: 190, height: 190)
-
-                                    Text(profile.initials)
-                                        .font(.system(size: 64, weight: .bold, design: .rounded))
-                                        .foregroundStyle(.white)
-                                }
+                                ProfileAvatarView(
+                                    avatarUrl: profile.avatar_url,
+                                    avatarColor: profile.avatar_color,
+                                    fallbackInitials: profile.initials,
+                                    size: 190
+                                )
 
                                 Text(profile.name)
                                     .font(.title3.weight(.semibold))
@@ -81,15 +145,14 @@ struct ProfilePickerOverlay: View {
     }
 }
 
-/// Top-header "Accounts" tab for switching, creating, renaming, or deleting accounts + autoplay toggle.
+/// Accounts management screen (opened from the top-left circular Account Switcher on Home).
 struct AccountsView: View {
     @EnvironmentObject private var api: CompanionAPI
     let onSwitchProfile: () -> Void
     var onDismiss: (() -> Void)? = nil
 
     @State private var showCreateSheet = false
-    @State private var renameTarget: UserProfile?
-    @State private var renameText = ""
+    @State private var editTarget: UserProfile?
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -98,7 +161,7 @@ struct AccountsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Accounts")
                             .font(.system(size: 46, weight: .bold, design: .rounded))
-                        Text("Switch accounts or add another person to keep watch history and My List separate.")
+                        Text("Switch accounts, customize your avatar (Netflix, Prime, HBO, Apple TV+), or add another person.")
                             .font(.callout)
                             .foregroundStyle(.white.opacity(0.68))
                     }
@@ -122,20 +185,12 @@ struct AccountsView: View {
                             } label: {
                                 VStack(spacing: 16) {
                                     ZStack(alignment: .topTrailing) {
-                                        Circle()
-                                            .fill(
-                                                LinearGradient(
-                                                    colors: AvatarPalette.gradient(for: profile.avatar_color),
-                                                    startPoint: .topLeading,
-                                                    endPoint: .bottomTrailing
-                                                )
-                                            )
-                                            .frame(width: 168, height: 168)
-                                            .overlay(
-                                                Text(profile.initials)
-                                                    .font(.system(size: 56, weight: .bold, design: .rounded))
-                                                    .foregroundStyle(.white)
-                                            )
+                                        ProfileAvatarView(
+                                            avatarUrl: profile.avatar_url,
+                                            avatarColor: profile.avatar_color,
+                                            fallbackInitials: profile.initials,
+                                            size: 168
+                                        )
 
                                         if isActive {
                                             Image(systemName: "checkmark.circle.fill")
@@ -150,20 +205,19 @@ struct AccountsView: View {
                                         .font(.headline.weight(.bold))
                                         .foregroundStyle(.white)
 
-                                    Text(isActive ? "Active" : "Switch")
+                                    Text(isActive ? "Active · Hold to Edit" : "Switch · Hold to Edit")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.white.opacity(isActive ? 0.9 : 0.55))
                                 }
-                                .frame(width: 220, height: 268)
+                                .frame(width: 228, height: 274)
                                 .background(Color.white.opacity(isActive ? 0.14 : 0.06))
                             }
                             .buttonStyle(InfuseFocusStyle(cornerRadius: 24, scale: 1.06))
                             .contextMenu {
                                 Button {
-                                    renameTarget = profile
-                                    renameText = profile.name
+                                    editTarget = profile
                                 } label: {
-                                    Label("Rename Account", systemImage: "pencil")
+                                    Label("Edit Name & Avatar", systemImage: "person.crop.circle")
                                 }
 
                                 if api.profiles.count > 1 {
@@ -198,7 +252,7 @@ struct AccountsView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.white.opacity(0.55))
                             }
-                            .frame(width: 220, height: 268)
+                            .frame(width: 228, height: 274)
                             .background(Color.white.opacity(0.06))
                         }
                         .buttonStyle(InfuseFocusStyle(cornerRadius: 24, scale: 1.06))
@@ -239,111 +293,197 @@ struct AccountsView: View {
         .onExitCommand { onDismiss?() }
         .task { _ = await api.fetchProfiles() }
         .sheet(isPresented: $showCreateSheet) {
-            CreateAccountSheet { name, color in
+            AccountEditorSheet(
+                title: "Create Account",
+                initialName: "",
+                initialColor: "blue",
+                initialAvatarUrl: ""
+            ) { name, color, url in
                 Task {
-                    if let created = await api.createProfile(name: name, avatarColor: color) {
+                    if let created = await api.createProfile(name: name, avatarColor: color, avatarUrl: url) {
                         await api.selectProfile(created.id)
                         onSwitchProfile()
                     }
                 }
             }
         }
-        .sheet(item: $renameTarget) { target in
-            RenameAccountSheet(initialName: target.name) { newName in
-                Task { await api.renameProfile(id: target.id, name: newName) }
+        .sheet(item: $editTarget) { target in
+            AccountEditorSheet(
+                title: "Edit Account",
+                initialName: target.name,
+                initialColor: target.avatar_color ?? "blue",
+                initialAvatarUrl: target.avatar_url ?? ""
+            ) { name, color, url in
+                Task {
+                    await api.updateProfile(id: target.id, name: name, avatarColor: color, avatarUrl: url)
+                }
             }
         }
     }
 }
 
-private struct CreateAccountSheet: View {
-    let onCreate: (String, String) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var name = ""
-    @State private var selectedColor = "blue"
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 32) {
-                TextField("Account Name (e.g. Mom, Dave)", text: $name)
-                    .frame(maxWidth: 620)
-
-                HStack(spacing: 20) {
-                    ForEach(AvatarPalette.options, id: \.id) { opt in
-                        Button {
-                            selectedColor = opt.id
-                        } label: {
-                            VStack(spacing: 8) {
-                                Circle()
-                                    .fill(LinearGradient(colors: opt.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    .frame(width: 72, height: 72)
-                                    .overlay(
-                                        Circle().strokeBorder(Color.white, lineWidth: selectedColor == opt.id ? 3 : 0)
-                                    )
-                                Text(opt.label)
-                                    .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.85))
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                HStack(spacing: 20) {
-                    Button("Create Account") {
-                        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { return }
-                        onCreate(trimmed, selectedColor)
-                        dismiss()
-                    }
-                    .buttonStyle(VividPillButtonStyle(isSelected: true))
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    Button("Cancel") { dismiss() }
-                        .buttonStyle(VividPillButtonStyle(isSelected: false))
-                }
-            }
-            .padding(48)
-            .navigationTitle("Add Account")
-        }
-    }
-}
-
-private struct RenameAccountSheet: View {
-    let initialName: String
-    let onSave: (String) -> Void
+/// Full Netflix/Prime/HBO/Apple TV+ & Classic Avatar Picker + Account Name editor.
+private struct AccountEditorSheet: View {
+    @EnvironmentObject private var api: CompanionAPI
+    let title: String
+    let onSave: (String, String, String) -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var name: String
+    @State private var selectedColor: String
+    @State private var selectedAvatarUrl: String
+    @State private var avatarGroups: [AvatarGroup] = []
+    @State private var isLoadingAvatars = true
 
-    init(initialName: String, onSave: @escaping (String) -> Void) {
-        self.initialName = initialName
+    init(
+        title: String,
+        initialName: String,
+        initialColor: String,
+        initialAvatarUrl: String,
+        onSave: @escaping (String, String, String) -> Void
+    ) {
+        self.title = title
         self.onSave = onSave
         _name = State(initialValue: initialName)
+        _selectedColor = State(initialValue: initialColor)
+        _selectedAvatarUrl = State(initialValue: initialAvatarUrl)
     }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 28) {
-                TextField("Account Name", text: $name)
-                    .frame(maxWidth: 600)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 36) {
+                    // Live preview + Name input + Save/Cancel
+                    HStack(spacing: 32) {
+                        ProfileAvatarView(
+                            avatarUrl: selectedAvatarUrl,
+                            avatarColor: selectedColor,
+                            fallbackInitials: String(name.prefix(2)).uppercased(),
+                            size: 132
+                        )
 
-                HStack(spacing: 20) {
-                    Button("Save") {
-                        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { return }
-                        onSave(trimmed)
-                        dismiss()
+                        VStack(alignment: .leading, spacing: 18) {
+                            TextField("Account Name (e.g. Dave, Mom)", text: $name)
+                                .frame(maxWidth: 560)
+
+                            HStack(spacing: 16) {
+                                Button("Save Account") {
+                                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !trimmed.isEmpty else { return }
+                                    onSave(trimmed, selectedColor, selectedAvatarUrl)
+                                    dismiss()
+                                }
+                                .buttonStyle(VividPillButtonStyle(isSelected: true))
+                                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                                Button("Cancel") { dismiss() }
+                                    .buttonStyle(VividPillButtonStyle(isSelected: false))
+                            }
+                        }
+                        Spacer()
                     }
-                    .buttonStyle(VividPillButtonStyle(isSelected: true))
+                    .padding(.horizontal, 60)
 
-                    Button("Cancel") { dismiss() }
-                        .buttonStyle(VividPillButtonStyle(isSelected: false))
+                    // Classic Vivid / Netflix-style Icons
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Classic Icons")
+                            .font(.title3.weight(.bold))
+                            .padding(.horizontal, 60)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 22) {
+                                ForEach(AvatarPalette.classicIcons, id: \.id) { icon in
+                                    let isPicked = (selectedAvatarUrl == icon.id)
+                                    Button {
+                                        selectedAvatarUrl = icon.id
+                                        selectedColor = icon.color
+                                    } label: {
+                                        VStack(spacing: 8) {
+                                            ProfileAvatarView(
+                                                avatarUrl: icon.id,
+                                                avatarColor: icon.color,
+                                                fallbackInitials: nil,
+                                                size: 118
+                                            )
+                                            .overlay(
+                                                Circle().strokeBorder(Color.white, lineWidth: isPicked ? 4 : 0)
+                                            )
+                                            Text(icon.name)
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(.white.opacity(0.85))
+                                                .lineLimit(1)
+                                        }
+                                        .padding(8)
+                                    }
+                                    .buttonStyle(InfuseFocusStyle(cornerRadius: 20, scale: 1.08))
+                                }
+                            }
+                            .padding(.horizontal, 60)
+                            .padding(.vertical, 10)
+                        }
+                        .focusSection()
+                    }
+
+                    // Streaming Service Avatars (Netflix, Prime Video, HBO & Apple TV+ — zero Disney!)
+                    if isLoadingAvatars && avatarGroups.isEmpty {
+                        HStack {
+                            Spacer()
+                            ProgressView("Loading Netflix, Prime, HBO & Apple TV+ avatars…")
+                                .padding(.vertical, 30)
+                            Spacer()
+                        }
+                    } else {
+                        ForEach(avatarGroups) { group in
+                            VStack(alignment: .leading, spacing: 14) {
+                                Text(group.category)
+                                    .font(.title3.weight(.bold))
+                                    .padding(.horizontal, 60)
+
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    LazyHStack(spacing: 22) {
+                                        ForEach(group.items) { av in
+                                            let isPicked = (selectedAvatarUrl == av.url)
+                                            Button {
+                                                selectedAvatarUrl = av.url
+                                            } label: {
+                                                VStack(spacing: 8) {
+                                                    ProfileAvatarView(
+                                                        avatarUrl: av.url,
+                                                        avatarColor: selectedColor,
+                                                        fallbackInitials: nil,
+                                                        size: 124
+                                                    )
+                                                    .overlay(
+                                                        Circle().strokeBorder(Color.white, lineWidth: isPicked ? 4 : 0)
+                                                    )
+                                                    Text(av.name)
+                                                        .font(.caption2.weight(.semibold))
+                                                        .foregroundStyle(.white.opacity(0.85))
+                                                        .lineLimit(1)
+                                                        .frame(width: 124)
+                                                }
+                                                .padding(8)
+                                            }
+                                            .buttonStyle(InfuseFocusStyle(cornerRadius: 20, scale: 1.08))
+                                        }
+                                    }
+                                    .padding(.horizontal, 60)
+                                    .padding(.vertical, 10)
+                                }
+                                .focusSection()
+                            }
+                        }
+                    }
                 }
+                .padding(.top, 28)
+                .padding(.bottom, 60)
             }
-            .padding(48)
-            .navigationTitle("Rename Account")
+            .navigationTitle(title)
+            .task {
+                isLoadingAvatars = true
+                avatarGroups = await api.fetchAvatarCatalog()
+                isLoadingAvatars = false
+            }
         }
     }
 }

@@ -94,9 +94,28 @@ final class CompanionAPI: ObservableObject {
         await refreshFavorites()
     }
 
-    func createProfile(name: String, avatarColor: String) async -> UserProfile? {
+    func fetchAvatarCatalog() async -> [AvatarGroup] {
+        if let resp: AvatarCatalogResponse = try? await get("/api/profiles/avatars") {
+            return resp.groups
+        }
+        return []
+    }
+
+    func fetchShelfPage(id: String, skip: Int) async throws -> [MediaItem] {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let resp: ShelfPageResponse = try await get("/api/shelf/\(encoded)", query: [
+            URLQueryItem(name: "skip", value: String(skip)),
+        ])
+        return resp.items
+    }
+
+    func createProfile(name: String, avatarColor: String, avatarUrl: String = "") async -> UserProfile? {
         guard let url = URL(string: "\(baseURLString)/api/profiles"),
-              let body = try? JSONSerialization.data(withJSONObject: ["name": name, "avatarColor": avatarColor]) else { return nil }
+              let body = try? JSONSerialization.data(withJSONObject: [
+                "name": name,
+                "avatarColor": avatarColor,
+                "avatarUrl": avatarUrl,
+              ]) else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -107,10 +126,14 @@ final class CompanionAPI: ObservableObject {
         return resp.profile
     }
 
-    func renameProfile(id: String, name: String) async {
+    func updateProfile(id: String, name: String? = nil, avatarColor: String? = nil, avatarUrl: String? = nil) async {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        guard let url = URL(string: "\(baseURLString)/api/profiles/\(encoded)"),
-              let body = try? JSONSerialization.data(withJSONObject: ["name": name]) else { return }
+        guard let url = URL(string: "\(baseURLString)/api/profiles/\(encoded)") else { return }
+        var payload: [String: Any] = [:]
+        if let name { payload["name"] = name }
+        if let avatarColor { payload["avatarColor"] = avatarColor }
+        if let avatarUrl { payload["avatarUrl"] = avatarUrl }
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "PATCH"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

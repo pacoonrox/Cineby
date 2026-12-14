@@ -282,6 +282,7 @@ struct UserProfile: Identifiable, Codable, Hashable {
     let id: String
     let name: String
     let avatar_color: String?
+    let avatar_url: String?
     let created_at: Double?
 
     var initials: String {
@@ -291,6 +292,27 @@ struct UserProfile: Identifiable, Codable, Hashable {
         }
         return String(name.prefix(2)).uppercased()
     }
+}
+
+struct AvatarOption: Identifiable, Codable, Hashable {
+    let id: String
+    let name: String
+    let url: String
+}
+
+struct AvatarGroup: Identifiable, Codable, Hashable {
+    let category: String
+    let items: [AvatarOption]
+    var id: String { category }
+}
+
+struct AvatarCatalogResponse: Codable {
+    let groups: [AvatarGroup]
+}
+
+struct ShelfPageResponse: Codable {
+    let id: String
+    let items: [MediaItem]
 }
 
 struct ProfilesResponse: Codable {

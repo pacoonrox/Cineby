@@ -13,6 +13,19 @@ struct PlayerView: View {
         case scrubber, back15, playPause, fwd15, nextEpisode, tracks, switchServer
     }
 
+    enum CenterMenu: Equatable {
+        case none, audioSubs, switchServer, nextEpisode
+    }
+
+    struct CenterMenuRow: Identifiable {
+        let id: String
+        let title: String
+        let subtitle: String?
+        let badge: String?
+        let isSelected: Bool
+        let action: () -> Void
+    }
+
     @EnvironmentObject private var api: CompanionAPI
     let request: PlaybackLaunchRequest
     let onDismiss: () -> Void
@@ -25,7 +38,9 @@ struct PlayerView: View {
     @State private var isBuffering = false
     @State private var isPlaying = false
     @State private var showHUD = true
-    @State private var showTrackSheet = false
+    @State private var activeMenu: CenterMenu = .none
+    @State private var menuIndex: Int = 0
+    @State private var isAutoServer = true
     @State private var statusText = "Preparing playback…"
     @State private var errorText: String?
 
@@ -88,7 +103,116 @@ struct PlayerView: View {
     }
 
     private var isCapturingHardwareRemote: Bool {
-        !isPreparing && errorText == nil && !showTrackSheet && !showStillWatchingPrompt
+        !isPreparing && errorText == nil && !showStillWatchingPrompt
+    }
+
+    private var currentMenuTitle: String {
+        switch activeMenu {
+        case .audioSubs: return "Audio & Subtitles"
+        case .switchServer: return "Switch Server"
+        case .nextEpisode: return "Episodes"
+        case .none: return ""
+        }
+    }
+
+    private var currentMenuRows: [CenterMenuRow] {
+        switch activeMenu {
+        case .none:
+            return []
+        case .switchServer:
+            var rows: [CenterMenuRow] = []
+            let topStream = streams.first
+            let topLabel = [topStream?.server, topStream?.quality].compactMap { $0 }.joined(separator: " · ")
+            rows.append(CenterMenuRow(
+                id: "srv-auto",
+                title: "Automatic (Best Available)",
+                subtitle: topLabel.isEmpty ? "Automatically selects highest-priority stream" : "Best right now: \(topLabel)",
+                badge: "AUTO",
+                isSelected: isAutoServer,
+                action: {
+                    isAutoServer = true
+                    if currentIndex != 0 {
+                        currentIndex = 0
+                        loadStream(at: 0)
+                    }
+                }
+            ))
+            for (idx, opt) in streams.enumerated() {
+                let srvName = opt.server ?? "Server \(idx + 1)"
+                let q = opt.quality ?? "Auto"
+                rows.append(CenterMenuRow(
+                    id: "srv-\(idx)-\(opt.url)",
+                    title: srvName,
+                    subtitle: opt.title,
+                    badge: q,
+                    isSelected: !isAutoServer && currentIndex == idx,
+                    action: {
+                        isAutoServer = false
+                        if currentIndex != idx {
+                            currentIndex = idx
+                            loadStream(at: idx)
+                        }
+                    }
+                ))
+            }
+            return rows
+        case .audioSubs:
+            var rows: [CenterMenuRow] = []
+            for opt in audioOptions {
+                rows.append(CenterMenuRow(
+                    id: "aud-\(opt.displayName)",
+                    title: opt.displayName,
+                    subtitle: "Audio Track",
+                    badge: "AUDIO",
+                    isSelected: opt.displayName == selectedAudioName,
+                    action: { selectAudio(opt) }
+                ))
+            }
+            rows.append(CenterMenuRow(
+                id: "sub-off",
+                title: "Subtitles Off",
+                subtitle: "Subtitles",
+                badge: "SUB",
+                isSelected: selectedSubtitleName == "Off",
+                action: { selectSubtitle(nil) }
+            ))
+            for opt in subtitleOptions {
+                rows.append(CenterMenuRow(
+                    id: "sub-\(opt.displayName)",
+                    title: opt.displayName,
+                    subtitle: "Subtitle Track",
+                    badge: "SUB",
+                    isSelected: opt.displayName == selectedSubtitleName,
+                    action: { selectSubtitle(opt) }
+                ))
+            }
+            return rows
+        case .nextEpisode:
+            return [
+                CenterMenuRow(
+                    id: "ep-next",
+                    title: "Play Next Episode (\(nextEpisodeCodeLabel))",
+                    subtitle: activeRequest.title,
+                    badge: "NEXT",
+                    isSelected: false,
+                    action: {
+                        activeMenu = .none
+                        playNextEpisode(isAutoplay: false)
+                    }
+                ),
+                CenterMenuRow(
+                    id: "ep-restart",
+                    title: "Restart Current Episode",
+                    subtitle: activeRequest.episodeTitle ?? activeRequest.title,
+                    badge: "0:00",
+                    isSelected: false,
+                    action: {
+                        activeMenu = .none
+                        seekToAbsolute(0)
+                    }
+                ),
+            ]
+        }
     }
 
     private var nextEpisodeCodeLabel: String {
@@ -218,6 +342,87 @@ struct PlayerView: View {
                 }
                 .allowsHitTesting(false)
                 .transition(.opacity)
+            }
+
+            // Centered translucent glass menu overlay (video keeps playing live behind it!)
+            if activeMenu != .none && !isPreparing && errorText == nil {
+                let rows = currentMenuRows
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack {
+                        Text(currentMenuTitle)
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Text("▲ ▼ Choose   Select   Back to close")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.62))
+                    }
+
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: 10) {
+                                ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
+                                    let isHighlighted = (idx == menuIndex)
+                                    HStack(spacing: 14) {
+                                        Image(systemName: row.isSelected ? "checkmark.circle.fill" : "circle")
+                                            .font(.callout.weight(.semibold))
+                                            .foregroundStyle(isHighlighted ? Color(red: 0.06, green: 0.07, blue: 0.10) : (row.isSelected ? .white : .white.opacity(0.35)))
+
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(row.title)
+                                                .font(.callout.weight(.semibold))
+                                                .foregroundStyle(isHighlighted ? Color(red: 0.06, green: 0.07, blue: 0.10) : .white)
+                                                .lineLimit(1)
+                                            if let sub = row.subtitle, !sub.isEmpty {
+                                                Text(sub)
+                                                    .font(.caption2)
+                                                    .foregroundStyle(isHighlighted ? Color(red: 0.16, green: 0.18, blue: 0.24) : .white.opacity(0.65))
+                                                    .lineLimit(1)
+                                            }
+                                        }
+
+                                        Spacer()
+
+                                        if let badge = row.badge {
+                                            Text(badge)
+                                                .font(.caption2.weight(.heavy))
+                                                .foregroundStyle(isHighlighted ? .white : .white.opacity(0.9))
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 4)
+                                                .background(
+                                                    isHighlighted ? Color(red: 0.08, green: 0.10, blue: 0.16) : Color.white.opacity(0.16),
+                                                    in: Capsule()
+                                                )
+                                        }
+                                    }
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 13)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(isHighlighted ? Color.white : Color.white.opacity(0.08))
+                                    )
+                                    .id(idx)
+                                }
+                            }
+                        }
+                        .frame(maxHeight: 420)
+                        .onChange(of: menuIndex) { _, newIdx in
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                proxy.scrollTo(newIdx, anchor: .center)
+                            }
+                        }
+                    }
+                }
+                .padding(32)
+                .frame(width: 760)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.24), lineWidth: 1.5)
+                )
+                .shadow(color: .black.opacity(0.65), radius: 32, y: 14)
+                .allowsHitTesting(false)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 
             // Polished Vivid HUD overlay driven directly by hardware remote events
@@ -387,19 +592,10 @@ struct PlayerView: View {
                 .transition(.opacity)
             }
         }
-        .sheet(isPresented: $showTrackSheet, onDismiss: { scheduleHUDAutoHide() }) {
-            TrackSelectionSheet(
-                audioOptions: audioOptions,
-                subtitleOptions: subtitleOptions,
-                selectedAudioName: selectedAudioName,
-                selectedSubtitleName: selectedSubtitleName,
-                onSelectAudio: selectAudio,
-                onSelectSubtitle: selectSubtitle
-            )
-        }
         .onExitCommand {
-            if showTrackSheet {
-                showTrackSheet = false
+            if activeMenu != .none {
+                withAnimation(.easeOut(duration: 0.18)) { activeMenu = .none }
+                scheduleHUDAutoHide()
             } else if showHUD && errorText == nil && !isPreparing {
                 hideHUD()
             } else {
@@ -450,6 +646,30 @@ struct PlayerView: View {
         // Any active user remote interaction confirms the viewer is still present
         continuousEpisodesPlayed = 0
         continuousSessionStart = Date()
+
+        // When a centered transparent menu is open, route Up/Down/Select/Back to the menu
+        // while keeping the video playing live behind it!
+        if activeMenu != .none {
+            let count = currentMenuRows.count
+            switch event {
+            case .up:
+                if count > 0 { menuIndex = max(0, menuIndex - 1) }
+            case .down:
+                if count > 0 { menuIndex = min(count - 1, menuIndex + 1) }
+            case .select:
+                if menuIndex >= 0 && menuIndex < count {
+                    currentMenuRows[menuIndex].action()
+                }
+            case .menu:
+                withAnimation(.easeOut(duration: 0.18)) { activeMenu = .none }
+                scheduleHUDAutoHide()
+            case .playPause:
+                togglePlayPause()
+            default:
+                break
+            }
+            return
+        }
 
         switch event {
         case .playPause:
@@ -549,13 +769,38 @@ struct PlayerView: View {
         case .fwd15:
             seekBy(15)
         case .nextEpisode:
-            playNextEpisode(isAutoplay: false)
+            openCenterMenu(.nextEpisode)
         case .tracks:
-            showTrackSheet = true
-            hudHideTask?.cancel()
+            openCenterMenu(.audioSubs)
         case .switchServer:
-            switchToNextServerManually()
+            openCenterMenu(.switchServer)
         }
+    }
+
+    private func openCenterMenu(_ menu: CenterMenu) {
+        // Ensure video keeps playing when opening Audio & Subs, Switch Server, or Next Episode
+        if let p = player, p.rate == 0 {
+            p.play()
+            isPlaying = true
+            emitHeartbeat(state: "playing")
+        }
+        hudHideTask?.cancel()
+        menuIndex = 0
+        withAnimation(.easeOut(duration: 0.18)) {
+            activeMenu = menu
+        }
+    }
+
+    private func seekToAbsolute(_ target: Double) {
+        guard let player else { return }
+        currentTime = target
+        lastKnownPosition = target
+        player.seek(
+            to: CMTime(seconds: target, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        )
+        scheduleHUDAutoHide()
     }
 
     private func beginScrubHold(direction: Double) {
@@ -1003,7 +1248,7 @@ struct PlayerView: View {
         hudHideTask?.cancel()
         hudHideTask = Task {
             try? await Task.sleep(for: .seconds(5.0))
-            guard !Task.isCancelled, isPlaying, !showTrackSheet, holdScrubTask == nil else { return }
+            guard !Task.isCancelled, isPlaying, activeMenu == .none, holdScrubTask == nil else { return }
             hideHUD()
         }
     }

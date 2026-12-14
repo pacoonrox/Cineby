@@ -21,6 +21,14 @@ struct RootShellView: View {
     @State private var activePlayback: PlaybackLaunchRequest?
     @State private var navStack: [NavDestination] = []
 
+    private let tabs: [(id: Int, title: String, icon: String)] = [
+        (0, "Home", "house.fill"),
+        (1, "My List", "heart.fill"),
+        (2, "Discover", "sparkles"),
+        (3, "Search", "magnifyingglass"),
+        (4, "Calendar", "calendar"),
+    ]
+
     private func pushDetail(_ item: MediaItem, season: Int? = nil, episode: Int? = nil) {
         navStack.append(.detail(item, initialSeason: season, initialEpisode: episode))
     }
@@ -47,35 +55,95 @@ struct RootShellView: View {
             )
             .ignoresSafeArea()
 
-            TabView(selection: $selectedTab) {
-                HomeView(
-                    onSelectItem: { pushDetail($0) },
-                    onSelectProgress: { item, s, e in pushDetail(item, season: s, episode: e) },
-                    onPlayNow: { activePlayback = $0 },
-                    onSelectCollection: { pushCollection($0) },
-                    onOpenAccounts: { navStack.append(.accounts) }
-                )
-                .id("home-\(api.activeProfileId)")
-                .tabItem { Label("Home", systemImage: "house.fill") }
-                .tag(0)
+            // Unified single-row top header bar + active tab content:
+            // On Home, the 2x circular Account icon (very top-left), the 5 centered header tabs,
+            // and the local TV clock (very top-right) are ALL IN ONE LINE — pressing Up goes
+            // straight to the header row with zero extra step!
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 18) {
+                    // Very top-left: 2x circular Account Switcher (Home page only)
+                    if selectedTab == 0 {
+                        Button {
+                            navStack.append(.accounts)
+                        } label: {
+                            ProfileAvatarView(
+                                avatarUrl: api.activeProfile?.avatar_url,
+                                avatarColor: api.activeProfile?.avatar_color,
+                                fallbackInitials: api.activeProfile?.initials,
+                                size: 96,
+                                usePersonGlyphWhenEmpty: true
+                            )
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(Color.white.opacity(0.45), lineWidth: 2)
+                            )
+                        }
+                        .buttonStyle(InfuseFocusStyle(cornerRadius: 48, scale: 1.08))
+                    } else {
+                        Color.clear.frame(width: 96, height: 96)
+                    }
 
-                FavoritesView(onSelectItem: { pushDetail($0) })
-                    .id("fav-\(api.activeProfileId)")
-                    .tabItem { Label("My List", systemImage: "heart.fill") }
-                    .tag(1)
+                    Spacer()
 
-                DiscoverView(onSelectItem: { pushDetail($0) })
-                    .tabItem { Label("Discover", systemImage: "sparkles") }
-                    .tag(2)
+                    // Centered 5-tab header bar (all 5 fit comfortably without scrolling)
+                    HStack(spacing: 14) {
+                        ForEach(tabs, id: \.id) { tab in
+                            Button {
+                                selectedTab = tab.id
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: tab.icon)
+                                        .font(.callout.weight(.semibold))
+                                    Text(tab.title)
+                                }
+                            }
+                            .buttonStyle(VividPillButtonStyle(isSelected: selectedTab == tab.id))
+                        }
+                    }
 
-                SearchView(onSelectItem: { pushDetail($0) })
-                    .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                    .tag(3)
+                    Spacer()
 
-                CalendarView(onSelectItem: { pushDetail($0) })
-                    .id("cal-\(api.activeProfileId)")
-                    .tabItem { Label("Calendar", systemImage: "calendar") }
-                    .tag(4)
+                    // Very top-right: live Apple TV local time, header font size (Home page only)
+                    if selectedTab == 0 {
+                        TimelineView(.periodic(from: .now, by: 15)) { context in
+                            Text(context.date.formatted(date: .omitted, time: .shortened))
+                                .font(.callout.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.86))
+                                .frame(minWidth: 96, alignment: .trailing)
+                        }
+                    } else {
+                        Color.clear.frame(width: 96, height: 1)
+                    }
+                }
+                .focusSection()
+                .padding(.horizontal, 60)
+                .padding(.top, 26)
+                .padding(.bottom, 10)
+
+                // Active Tab Body
+                Group {
+                    switch selectedTab {
+                    case 0:
+                        HomeView(
+                            onSelectItem: { pushDetail($0) },
+                            onSelectProgress: { item, s, e in pushDetail(item, season: s, episode: e) },
+                            onPlayNow: { activePlayback = $0 },
+                            onSelectCollection: { pushCollection($0) }
+                        )
+                        .id("home-\(api.activeProfileId)")
+                    case 1:
+                        FavoritesView(onSelectItem: { pushDetail($0) })
+                            .id("fav-\(api.activeProfileId)")
+                    case 2:
+                        DiscoverView(onSelectItem: { pushDetail($0) })
+                    case 3:
+                        SearchView(onSelectItem: { pushDetail($0) })
+                    default:
+                        CalendarView(onSelectItem: { pushDetail($0) })
+                            .id("cal-\(api.activeProfileId)")
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .disabled(!navStack.isEmpty || showProfilePicker)
             .opacity(navStack.isEmpty && !showProfilePicker ? 1 : 0)

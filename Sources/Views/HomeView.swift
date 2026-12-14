@@ -6,7 +6,6 @@ struct HomeView: View {
     let onSelectProgress: (MediaItem, Int?, Int?) -> Void
     let onPlayNow: (PlaybackLaunchRequest) -> Void
     let onSelectCollection: (CollectionBrowseTarget) -> Void
-    let onOpenAccounts: () -> Void
 
     @State private var home: HomeResponse?
     @State private var isLoading = true
@@ -17,48 +16,9 @@ struct HomeView: View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 48) {
-                    // Clean top utility row in the Home blank space:
-                    // Circular Account Switcher (top-left) + Apple TV local Clock (top-right).
-                    // Lives inside the scroll content so it scrolls away cleanly with zero overlap.
-                    HStack(alignment: .center) {
-                        Button(action: onOpenAccounts) {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.white.opacity(0.14))
-                                    .frame(width: 58, height: 58)
-                                Image(systemName: "person.fill")
-                                    .font(.system(size: 24, weight: .semibold))
-                                    .foregroundStyle(.white)
-                            }
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(
-                                        LinearGradient(
-                                            colors: AvatarPalette.gradient(for: api.activeProfile?.avatar_color),
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 2.5
-                                    )
-                            )
-                        }
-                        .buttonStyle(InfuseFocusStyle(cornerRadius: 29, scale: 1.12))
-                        .focused($isHeroFocused)
-
-                        Spacer()
-
-                        TimelineView(.periodic(from: .now, by: 15)) { context in
-                            Text(context.date.formatted(date: .omitted, time: .shortened))
-                                .font(.title3.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.86))
-                                .shadow(color: .black.opacity(0.45), radius: 6)
-                        }
-                    }
-                    .focusSection()
-                    .padding(.horizontal, 72)
-                    .padding(.top, 12)
-                    .padding(.bottom, -24)
-                    .id("home_top")
+                    Color.clear
+                        .frame(height: 1)
+                        .id("home_top")
 
                     if let hero = home?.hero {
                         HeroBannerView(
@@ -101,9 +61,9 @@ struct HomeView: View {
                         )
                     }
 
-                    // What's Hot (top trending movies & shows)
+                    // What's Hot (top trending movies & shows — endless horizontal scroll)
                     if let whatsHot = home?.shelves.first(where: { $0.id == "whats_hot" }) {
-                        PosterShelfView(title: whatsHot.title, items: whatsHot.items, onSelect: onSelectItem)
+                        PosterShelfView(title: whatsHot.title, items: whatsHot.items, shelfId: whatsHot.id, onSelect: onSelectItem)
                     }
 
                     // Lively wide Vivid Networks showcase strip
@@ -132,7 +92,7 @@ struct HomeView: View {
 
                     if let shelves = home?.shelves {
                         ForEach(shelves.filter { $0.id != "whats_hot" }) { shelf in
-                            PosterShelfView(title: shelf.title, items: shelf.items, onSelect: onSelectItem)
+                            PosterShelfView(title: shelf.title, items: shelf.items, shelfId: shelf.id, onSelect: onSelectItem)
                         }
                     }
 
@@ -488,9 +448,20 @@ private struct ProgressShelfView: View {
 }
 
 struct PosterShelfView: View {
+    @EnvironmentObject private var api: CompanionAPI
     let title: String
     let items: [MediaItem]
+    var shelfId: String? = nil
     let onSelect: (MediaItem) -> Void
+
+    @State private var loadedItems: [MediaItem] = []
+    @State private var currentSkip = 0
+    @State private var isLoadingMore = false
+    @State private var hasMore = true
+
+    private var displayedItems: [MediaItem] {
+        loadedItems.isEmpty ? items : loadedItems
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -500,8 +471,17 @@ struct PosterShelfView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 30) {
-                    ForEach(items) { item in
+                    ForEach(Array(displayedItems.enumerated()), id: \.element.id) { idx, item in
                         PosterCardButton(item: item, onSelect: onSelect)
+                            .onAppear {
+                                if shelfId != nil && idx >= displayedItems.count - 5 {
+                                    Task { await loadMore() }
+                                }
+                            }
+                    }
+                    if isLoadingMore {
+                        ProgressView()
+                            .frame(width: 90, height: 321)
                     }
                 }
                 .padding(.horizontal, 72)
@@ -509,6 +489,34 @@ struct PosterShelfView: View {
             }
             .focusSection()
         }
+        .onAppear {
+            if loadedItems.isEmpty {
+                loadedItems = items
+            }
+        }
+        .onChange(of: items) { _, newItems in
+            if loadedItems.isEmpty || currentSkip == 0 {
+                loadedItems = newItems
+            }
+        }
+    }
+
+    private func loadMore() async {
+        guard let shelfId, !isLoadingMore, hasMore else { return }
+        isLoadingMore = true
+        let nextSkip = currentSkip + 20
+        let fetched = (try? await api.fetchShelfPage(id: shelfId, skip: nextSkip)) ?? []
+        let existingIds = Set(displayedItems.map(\.id))
+        let fresh = fetched.filter { !existingIds.contains($0.id) }
+        if fresh.isEmpty {
+            hasMore = false
+        } else {
+            if loadedItems.isEmpty { loadedItems = items }
+            loadedItems.append(contentsOf: fresh)
+            currentSkip = nextSkip
+            hasMore = fetched.count >= 15
+        }
+        isLoadingMore = false
     }
 }
 

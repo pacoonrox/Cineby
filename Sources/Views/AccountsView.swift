@@ -85,6 +85,7 @@ struct ProfilePickerOverlay: View {
 struct AccountsView: View {
     @EnvironmentObject private var api: CompanionAPI
     let onSwitchProfile: () -> Void
+    var onDismiss: (() -> Void)? = nil
 
     @State private var showCreateSheet = false
     @State private var renameTarget: UserProfile?
@@ -93,12 +94,19 @@ struct AccountsView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 44) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Accounts")
-                        .font(.system(size: 46, weight: .bold, design: .rounded))
-                    Text("Switch accounts or add another person to keep watch history and My List separate.")
-                        .font(.callout)
-                        .foregroundStyle(.white.opacity(0.68))
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Accounts")
+                            .font(.system(size: 46, weight: .bold, design: .rounded))
+                        Text("Switch accounts or add another person to keep watch history and My List separate.")
+                            .font(.callout)
+                            .foregroundStyle(.white.opacity(0.68))
+                    }
+                    Spacer()
+                    if let onDismiss {
+                        Button("Back", action: onDismiss)
+                            .buttonStyle(VividPillButtonStyle(isSelected: false))
+                    }
                 }
                 .padding(.horizontal, 72)
 
@@ -227,6 +235,8 @@ struct AccountsView: View {
             .padding(.top, 40)
             .padding(.bottom, 80)
         }
+        .background(Color(red: 0.04, green: 0.045, blue: 0.075).ignoresSafeArea())
+        .onExitCommand { onDismiss?() }
         .task { _ = await api.fetchProfiles() }
         .sheet(isPresented: $showCreateSheet) {
             CreateAccountSheet { name, color in

@@ -52,7 +52,8 @@ struct RootShellView: View {
                     onSelectItem: { pushDetail($0) },
                     onSelectProgress: { item, s, e in pushDetail(item, season: s, episode: e) },
                     onPlayNow: { activePlayback = $0 },
-                    onSelectCollection: { pushCollection($0) }
+                    onSelectCollection: { pushCollection($0) },
+                    onOpenAccounts: { navStack.append(.accounts) }
                 )
                 .id("home-\(api.activeProfileId)")
                 .tabItem { Label("Home", systemImage: "house.fill") }
@@ -75,15 +76,6 @@ struct RootShellView: View {
                     .id("cal-\(api.activeProfileId)")
                     .tabItem { Label("Calendar", systemImage: "calendar") }
                     .tag(4)
-
-                AccountsView(onSwitchProfile: {
-                    navStack.removeAll()
-                    selectedTab = 0
-                })
-                .tabItem {
-                    Label(api.activeProfile?.name ?? "Accounts", systemImage: "person.2.fill")
-                }
-                .tag(5)
             }
             .disabled(!navStack.isEmpty || showProfilePicker)
             .opacity(navStack.isEmpty && !showProfilePicker ? 1 : 0)
@@ -110,6 +102,14 @@ struct RootShellView: View {
                             },
                             onSelectRecommendation: { rec in
                                 pushDetail(rec)
+                            },
+                            onDismiss: { popNavigation() }
+                        )
+                    case .accounts:
+                        AccountsView(
+                            onSwitchProfile: {
+                                navStack.removeAll()
+                                selectedTab = 0
                             },
                             onDismiss: { popNavigation() }
                         )

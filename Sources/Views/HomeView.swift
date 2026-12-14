@@ -6,6 +6,7 @@ struct HomeView: View {
     let onSelectProgress: (MediaItem, Int?, Int?) -> Void
     let onPlayNow: (PlaybackLaunchRequest) -> Void
     let onSelectCollection: (CollectionBrowseTarget) -> Void
+    let onOpenAccounts: () -> Void
 
     @State private var home: HomeResponse?
     @State private var isLoading = true
@@ -16,9 +17,48 @@ struct HomeView: View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 48) {
-                    Color.clear
-                        .frame(height: 1)
-                        .id("home_top")
+                    // Clean top utility row in the Home blank space:
+                    // Circular Account Switcher (top-left) + Apple TV local Clock (top-right).
+                    // Lives inside the scroll content so it scrolls away cleanly with zero overlap.
+                    HStack(alignment: .center) {
+                        Button(action: onOpenAccounts) {
+                            ZStack {
+                                Circle()
+                                    .fill(Color.white.opacity(0.14))
+                                    .frame(width: 58, height: 58)
+                                Image(systemName: "person.fill")
+                                    .font(.system(size: 24, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        LinearGradient(
+                                            colors: AvatarPalette.gradient(for: api.activeProfile?.avatar_color),
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: 2.5
+                                    )
+                            )
+                        }
+                        .buttonStyle(InfuseFocusStyle(cornerRadius: 29, scale: 1.12))
+                        .focused($isHeroFocused)
+
+                        Spacer()
+
+                        TimelineView(.periodic(from: .now, by: 15)) { context in
+                            Text(context.date.formatted(date: .omitted, time: .shortened))
+                                .font(.title3.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.86))
+                                .shadow(color: .black.opacity(0.45), radius: 6)
+                        }
+                    }
+                    .focusSection()
+                    .padding(.horizontal, 72)
+                    .padding(.top, 12)
+                    .padding(.bottom, -24)
+                    .id("home_top")
 
                     if let hero = home?.hero {
                         HeroBannerView(

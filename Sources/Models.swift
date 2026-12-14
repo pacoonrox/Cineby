@@ -305,11 +305,13 @@ struct ProfileMutationResponse: Codable {
 enum NavDestination: Identifiable, Hashable {
     case collection(CollectionBrowseTarget)
     case detail(MediaItem, initialSeason: Int? = nil, initialEpisode: Int? = nil)
+    case accounts
 
     var id: String {
         switch self {
         case .collection(let t): return "col-\(t.id.uuidString)"
         case .detail(let m, let s, let e): return "det-\(m.id)-\(s ?? 0)-\(e ?? 0)"
+        case .accounts: return "accounts"
         }
     }
 }

@@ -1,0 +1,314 @@
+import SwiftUI
+
+struct HomeView: View {
+    @EnvironmentObject private var api: CompanionAPI
+    let onSelectItem: (MediaItem) -> Void
+    let onPlayNow: (PlaybackLaunchRequest) -> Void
+
+    @State private var home: HomeResponse?
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: 48) {
+                if let hero = home?.hero {
+                    HeroBannerView(
+                        item: hero,
+                        onPlay: {
+                            onPlayNow(PlaybackLaunchRequest(
+                                contentId: hero.id,
+                                mediaType: hero.isSeries ? "series" : "movie",
+                                title: hero.name,
+                                poster: hero.poster,
+                                season: hero.isSeries ? 1 : nil,
+                                episode: hero.isSeries ? 1 : nil,
+                                episodeTitle: nil,
+                                nextSeason: hero.isSeries ? 1 : nil,
+                                nextEpisode: hero.isSeries ? 2 : nil
+                            ))
+                        },
+                        onDetails: { onSelectItem(hero) }
+                    )
+                }
+
+                if let cw = home?.continueWatching, !cw.isEmpty {
+                    ProgressShelfView(title: "Continue Watching", entries: cw, onPlay: launchProgress)
+                }
+
+                if let nextUp = home?.nextUp, !nextUp.isEmpty {
+                    ProgressShelfView(title: "Next Up", entries: nextUp, onPlay: launchProgress)
+                }
+
+                if let shelves = home?.shelves {
+                    ForEach(shelves) { shelf in
+                        PosterShelfView(title: shelf.title, items: shelf.items, onSelect: onSelectItem)
+                    }
+                }
+
+                if isLoading && home == nil {
+                    HStack {
+                        Spacer()
+                        ProgressView("Loading Cineby…")
+                            .padding(.top, 140)
+                        Spacer()
+                    }
+                } else if let errorMessage, home == nil {
+                    VStack(spacing: 16) {
+                        Text("Unable to reach companion server")
+                            .font(.title3.bold())
+                        Text(errorMessage)
+                            .foregroundStyle(.secondary)
+                        Button("Retry") { Task { await load() } }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 120)
+                }
+            }
+            .padding(.bottom, 80)
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        isLoading = true
+        errorMessage = nil
+        do {
+            home = try await api.fetchHome()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isLoading = false
+    }
+
+    private func launchProgress(_ entry: ProgressEntry) {
+        onPlayNow(PlaybackLaunchRequest(
+            contentId: entry.content_id,
+            mediaType: entry.isSeries ? "series" : "movie",
+            title: entry.title,
+            poster: entry.poster,
+            season: entry.season > 0 ? entry.season : nil,
+            episode: entry.episode > 0 ? entry.episode : nil,
+            episodeTitle: entry.episode_title,
+            nextSeason: entry.season > 0 ? entry.season : nil,
+            nextEpisode: entry.episode > 0 ? entry.episode + 1 : nil
+        ))
+    }
+}
+
+private struct HeroBannerView: View {
+    let item: MediaItem
+    let onPlay: () -> Void
+    let onDetails: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            AsyncImage(url: URL(string: item.background ?? item.poster ?? "")) { phase in
+                if let img = phase.image {
+                    img.resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Color(white: 0.08)
+                }
+            }
+            .frame(height: 560)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .overlay(
+                LinearGradient(
+                    colors: [
+                        Color.clear,
+                        Color(red: 0.04, green: 0.045, blue: 0.065).opacity(0.65),
+                        Color(red: 0.04, green: 0.045, blue: 0.065),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .overlay(
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.04, green: 0.045, blue: 0.065).opacity(0.88),
+                        Color.clear,
+                    ],
+                    startPoint: .leading,
+                    endPoint: .center
+                )
+            )
+
+            VStack(alignment: .leading, spacing: 18) {
+                Text("PICK OF THE DAY")
+                    .font(.caption.weight(.bold))
+                    .tracking(2.0)
+                    .foregroundStyle(Color(red: 1.0, green: 0.25, blue: 0.30))
+
+                Text(item.name)
+                    .font(.system(size: 52, weight: .bold, design: .rounded))
+                    .lineLimit(2)
+                    .frame(maxWidth: 860, alignment: .leading)
+
+                HStack(spacing: 16) {
+                    if let year = item.releaseInfo, !year.isEmpty {
+                        Text(year).foregroundStyle(.secondary)
+                    }
+                    if let rating = item.imdbRating, !rating.isEmpty {
+                        Label(rating, systemImage: "star.fill")
+                            .foregroundStyle(.yellow)
+                    }
+                }
+                .font(.callout.weight(.semibold))
+
+                if let desc = item.description, !desc.isEmpty {
+                    Text(desc)
+                        .font(.body)
+                        .foregroundStyle(.white.opacity(0.82))
+                        .lineLimit(3)
+                        .frame(maxWidth: 780, alignment: .leading)
+                }
+
+                HStack(spacing: 20) {
+                    Button(action: onPlay) {
+                        Label("Play Now", systemImage: "play.fill")
+                            .font(.headline)
+                            .padding(.horizontal, 26)
+                            .padding(.vertical, 14)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
+
+                    Button(action: onDetails) {
+                        Label("Details", systemImage: "info.circle")
+                            .font(.headline)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 14)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(.top, 6)
+            }
+            .padding(.horizontal, 72)
+            .padding(.bottom, 44)
+        }
+    }
+}
+
+private struct ProgressShelfView: View {
+    let title: String
+    let entries: [ProgressEntry]
+    let onPlay: (ProgressEntry) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text(title)
+                .font(.title3.weight(.bold))
+                .padding(.horizontal, 72)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 32) {
+                    ForEach(entries) { entry in
+                        Button { onPlay(entry) } label: {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ZStack(alignment: .bottomLeading) {
+                                    AsyncImage(url: URL(string: entry.poster ?? "")) { phase in
+                                        if let img = phase.image {
+                                            img.resizable().aspectRatio(contentMode: .fill)
+                                        } else {
+                                            Color(white: 0.14)
+                                        }
+                                    }
+                                    .frame(width: 400, height: 225)
+                                    .clipped()
+                                    .overlay(
+                                        LinearGradient(
+                                            colors: [.clear, .black.opacity(0.72)],
+                                            startPoint: .center,
+                                            endPoint: .bottom
+                                        )
+                                    )
+
+                                    if entry.progressFraction > 0.01 {
+                                        GeometryReader { geo in
+                                            ZStack(alignment: .leading) {
+                                                Capsule().fill(Color.white.opacity(0.25))
+                                                Capsule()
+                                                    .fill(Color(red: 0.95, green: 0.14, blue: 0.20))
+                                                    .frame(width: geo.size.width * entry.progressFraction)
+                                            }
+                                        }
+                                        .frame(height: 5)
+                                        .padding(.horizontal, 14)
+                                        .padding(.bottom, 12)
+                                    }
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                                Text(entry.title.isEmpty ? entry.content_id : entry.title)
+                                    .font(.headline)
+                                    .lineLimit(1)
+                                    .frame(width: 400, alignment: .leading)
+
+                                Text(entry.remainingText)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.card)
+                    }
+                }
+                .padding(.horizontal, 72)
+                .padding(.vertical, 16)
+            }
+        }
+    }
+}
+
+struct PosterShelfView: View {
+    let title: String
+    let items: [MediaItem]
+    let onSelect: (MediaItem) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text(title)
+                .font(.title3.weight(.bold))
+                .padding(.horizontal, 72)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 30) {
+                    ForEach(items) { item in
+                        PosterCardButton(item: item, onSelect: onSelect)
+                    }
+                }
+                .padding(.horizontal, 72)
+                .padding(.vertical, 18)
+            }
+        }
+    }
+}
+
+struct PosterCardButton: View {
+    let item: MediaItem
+    let onSelect: (MediaItem) -> Void
+
+    var body: some View {
+        Button { onSelect(item) } label: {
+            AsyncImage(url: URL(string: item.poster ?? "")) { phase in
+                if let img = phase.image {
+                    img.resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    ZStack {
+                        Color(white: 0.12)
+                        Text(item.name)
+                            .font(.caption.bold())
+                            .multilineTextAlignment(.center)
+                            .padding(12)
+                    }
+                }
+            }
+            .frame(width: 220, height: 330)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.card)
+    }
+}

@@ -1,0 +1,49 @@
+name: Build Cineby tvOS IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build-ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Archive unsigned tvOS IPA
+        run: |
+          mkdir -p build/Payload
+          xcodebuild archive \
+            -project Cineby.xcodeproj \
+            -scheme Cineby \
+            -configuration Release \
+            -destination 'generic/platform=tvOS' \
+            -archivePath build/Cineby.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_ENTITLEMENTS=""
+
+          cp -R build/Cineby.xcarchive/Products/Applications/Cineby.app build/Payload/
+          (cd build && zip -r -q Cineby-unsigned.ipa Payload)
+          ls -lh build/Cineby-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cineby-unsigned-ipa
+          path: build/Cineby-unsigned.ipa
+          retention-days: 14

@@ -1,0 +1,185 @@
+import Foundation
+
+struct MediaItem: Identifiable, Codable, Hashable {
+    let id: String
+    let type: String
+    let name: String
+    let poster: String?
+    let background: String?
+    let releaseInfo: String?
+    let imdbRating: String?
+    let description: String?
+    let runtime: String?
+    let genres: [String]?
+    let seasons: [SeasonSummary]?
+
+    var isSeries: Bool { type == "series" || type == "tv" }
+
+    var tmdbNumericId: String {
+        let parts = id.split(separator: ":")
+        if parts.count >= 3 { return String(parts[2]) }
+        if parts.count == 2 { return String(parts[1]) }
+        return id
+    }
+}
+
+struct SeasonSummary: Identifiable, Codable, Hashable {
+    let seasonNumber: Int
+    let name: String
+    let episodeCount: Int
+    let poster: String?
+    var id: Int { seasonNumber }
+}
+
+struct EpisodeItem: Identifiable, Codable, Hashable {
+    let season: Int
+    let episode: Int
+    let title: String
+    let overview: String
+    let still: String?
+    let airDate: String
+    let runtime: Int
+
+    var id: String { "S\(season)E\(episode)" }
+    var code: String { String(format: "S%02dE%02d", season, episode) }
+}
+
+struct ProgressEntry: Identifiable, Codable, Hashable {
+    let content_id: String
+    let content_type: String
+    let title: String
+    let poster: String?
+    let season: Int
+    let episode: Int
+    let episode_title: String?
+    let position_sec: Double
+    let duration_sec: Double
+    let completed: Int?
+    let device_name: String?
+    let updated_at: Double?
+
+    var id: String { "\(content_id):\(season):\(episode)" }
+    var isSeries: Bool { content_type == "series" || season > 0 || episode > 0 }
+    var progressFraction: Double {
+        guard duration_sec > 0 else { return 0 }
+        return min(1.0, max(0.0, position_sec / duration_sec))
+    }
+    var episodeCode: String? {
+        guard season > 0 || episode > 0 else { return nil }
+        return String(format: "S%02dE%02d", season, episode)
+    }
+    var remainingText: String {
+        if position_sec <= 5 {
+            if let code = episodeCode { return "Up Next · \(code)" }
+            return "Ready to Play"
+        }
+        if duration_sec > position_sec {
+            let mins = max(1, Int((duration_sec - position_sec) / 60))
+            return "\(mins)m left"
+        }
+        let mins = max(1, Int(position_sec / 60))
+        return "Resume at \(mins)m"
+    }
+}
+
+struct CatalogShelf: Identifiable, Codable, Hashable {
+    let id: String
+    let title: String
+    let items: [MediaItem]
+}
+
+struct HomeResponse: Codable {
+    let hero: MediaItem?
+    let continueWatching: [ProgressEntry]
+    let nextUp: [ProgressEntry]
+    let shelves: [CatalogShelf]
+}
+
+struct DiscoverFiltersResponse: Codable {
+    let studios: [String]
+    let networks: [String]
+    let movieGenres: [String]
+    let tvGenres: [String]
+}
+
+struct DiscoverItemsResponse: Codable {
+    let items: [MediaItem]
+}
+
+struct SearchResponse: Codable {
+    let query: String
+    let movies: [MediaItem]
+    let series: [MediaItem]
+}
+
+struct DetailsResponse: Codable {
+    let meta: MediaItem
+    let episodes: [EpisodeItem]
+    let resume: ProgressEntry?
+}
+
+struct StreamOption: Identifiable, Codable, Hashable {
+    let server: String?
+    let name: String
+    let title: String?
+    let url: String
+    let directUrl: String?
+    let quality: String?
+    let isHls: Bool?
+    let headers: [String: String]?
+
+    var id: String { url }
+}
+
+struct PlayResponse: Codable {
+    let contentId: String
+    let type: String
+    let season: Int
+    let episode: Int
+    let resumePositionSec: Double
+    let streams: [StreamOption]
+}
+
+struct CalendarEvent: Identifiable, Codable, Hashable {
+    let contentId: String
+    let type: String
+    let title: String
+    let poster: String?
+    let releaseDate: String
+    let season: Int?
+    let episode: Int?
+    let episodeTitle: String?
+    let label: String
+
+    var id: String { "\(contentId)-\(releaseDate)-\(season ?? 0)-\(episode ?? 0)" }
+}
+
+struct CalendarResponse: Codable {
+    let events: [CalendarEvent]
+}
+
+struct ProviderSummary: Identifiable, Codable {
+    let id: String
+    let name: String
+    let enabled: Bool
+    let activeDomain: String?
+    let healthyDomains: [String]?
+    let domains: [String]
+}
+
+struct ProvidersResponse: Codable {
+    let providers: [ProviderSummary]
+}
+
+struct PlaybackLaunchRequest: Identifiable, Hashable {
+    let id = UUID()
+    let contentId: String
+    let mediaType: String
+    let title: String
+    let poster: String?
+    let season: Int?
+    let episode: Int?
+    let episodeTitle: String?
+    let nextSeason: Int?
+    let nextEpisode: Int?
+}

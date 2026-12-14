@@ -1,0 +1,131 @@
+import SwiftUI
+
+@main
+struct CinebyApp: App {
+    @StateObject private var api = CompanionAPI.shared
+
+    var body: some Scene {
+        WindowGroup {
+            RootShellView()
+                .environmentObject(api)
+                .preferredColorScheme(.dark)
+        }
+    }
+}
+
+struct RootShellView: View {
+    @State private var selectedTab = 0
+    @State private var showSplash = true
+    @State private var activePlayback: PlaybackLaunchRequest?
+    @State private var selectedDetail: MediaItem?
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.04, green: 0.045, blue: 0.065),
+                    Color(red: 0.02, green: 0.022, blue: 0.032),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            TabView(selection: $selectedTab) {
+                HomeView(
+                    onSelectItem: { selectedDetail = $0 },
+                    onPlayNow: { activePlayback = $0 }
+                )
+                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tag(0)
+
+                DiscoverView(onSelectItem: { selectedDetail = $0 })
+                    .tabItem { Label("Discover", systemImage: "sparkles") }
+                    .tag(1)
+
+                SearchView(onSelectItem: { selectedDetail = $0 })
+                    .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                    .tag(2)
+
+                CalendarView(onSelectItem: { selectedDetail = $0 })
+                    .tabItem { Label("Calendar", systemImage: "calendar") }
+                    .tag(3)
+
+                SettingsView()
+                    .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+                    .tag(4)
+            }
+            .fullScreenCover(item: $selectedDetail) { item in
+                DetailView(
+                    item: item,
+                    onPlay: { req in
+                        selectedDetail = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            activePlayback = req
+                        }
+                    },
+                    onDismiss: { selectedDetail = nil }
+                )
+            }
+            .fullScreenCover(item: $activePlayback) { req in
+                PlayerView(request: req, onDismiss: { activePlayback = nil })
+            }
+
+            if showSplash {
+                CinebySplashOverlay()
+                    .transition(.opacity)
+                    .zIndex(99)
+            }
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(700))
+            withAnimation(.easeOut(duration: 0.3)) {
+                showSplash = false
+            }
+        }
+    }
+}
+
+private struct CinebySplashOverlay: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.04, green: 0.045, blue: 0.065),
+                    Color(red: 0.02, green: 0.022, blue: 0.032),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            HStack(spacing: 22) {
+                ZStack {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.90, green: 0.04, blue: 0.08),
+                                    Color(red: 1.0, green: 0.18, blue: 0.33),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 72, height: 72)
+                        .shadow(color: Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.65), radius: 24)
+
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 32, weight: .bold))
+                        .foregroundStyle(.white)
+                        .offset(x: 2)
+                }
+
+                Text("Cineby")
+                    .font(.system(size: 70, weight: .bold, design: .rounded))
+                    .tracking(-1.5)
+                    .foregroundStyle(.white)
+            }
+        }
+    }
+}

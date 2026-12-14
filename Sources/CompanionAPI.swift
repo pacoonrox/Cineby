@@ -1,0 +1,144 @@
+import Foundation
+import UIKit
+
+@MainActor
+final class CompanionAPI: ObservableObject {
+    static let shared = CompanionAPI()
+    static let baseURLKey = "cineby.companion.baseURL"
+    static let defaultBaseURL = "http://192.168.1.237:7080"
+
+    @Published var baseURLString: String {
+        didSet {
+            let trimmed = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleaned = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+            UserDefaults.standard.set(cleaned.isEmpty ? Self.defaultBaseURL : cleaned, forKey: Self.baseURLKey)
+        }
+    }
+
+    private let session: URLSession
+
+    private init() {
+        let saved = UserDefaults.standard.string(forKey: Self.baseURLKey) ?? Self.defaultBaseURL
+        self.baseURLString = saved.isEmpty ? Self.defaultBaseURL : saved
+
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 12
+        cfg.timeoutIntervalForResource = 20
+        self.session = URLSession(configuration: cfg)
+    }
+
+    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+        guard var comps = URLComponents(string: "\(baseURLString)\(path)") else {
+            throw URLError(.badURL)
+        }
+        if !query.isEmpty { comps.queryItems = query }
+        guard let url = comps.url else { throw URLError(.badURL) }
+        let (data, resp) = try await session.data(from: url)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    func fetchHome() async throws -> HomeResponse {
+        try await get("/api/home")
+    }
+
+    func fetchDiscoverFilters() async throws -> DiscoverFiltersResponse {
+        try await get("/api/discover/filters")
+    }
+
+    func fetchDiscoverItems(kind: String, type: String, name: String) async throws -> [MediaItem] {
+        let resp: DiscoverItemsResponse = try await get("/api/discover/items", query: [
+            URLQueryItem(name: "kind", value: kind),
+            URLQueryItem(name: "type", value: type),
+            URLQueryItem(name: "name", value: name),
+        ])
+        return resp.items
+    }
+
+    func search(query: String) async throws -> SearchResponse {
+        try await get("/api/search", query: [URLQueryItem(name: "q", value: query)])
+    }
+
+    func fetchDetails(type: String, id: String, season: Int? = nil) async throws -> DetailsResponse {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        var items: [URLQueryItem] = []
+        if let season { items.append(URLQueryItem(name: "season", value: String(season))) }
+        return try await get("/api/details/\(type)/\(encoded)", query: items)
+    }
+
+    func fetchPlayableStreams(type: String, id: String, season: Int? = nil, episode: Int? = nil) async throws -> PlayResponse {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        var items: [URLQueryItem] = []
+        if let season { items.append(URLQueryItem(name: "season", value: String(season))) }
+        if let episode { items.append(URLQueryItem(name: "episode", value: String(episode))) }
+        return try await get("/api/play/\(type)/\(encoded)", query: items)
+    }
+
+    func fetchCalendar() async throws -> [CalendarEvent] {
+        let resp: CalendarResponse = try await get("/api/calendar/upcoming")
+        return resp.events
+    }
+
+    func fetchProviders() async throws -> [ProviderSummary] {
+        let resp: ProvidersResponse = try await get("/api/providers")
+        return resp.providers
+    }
+
+    func scavengeMirrors() async {
+        guard let url = URL(string: "\(baseURLString)/api/providers/cineby/scavenge") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        _ = try? await session.data(for: req)
+    }
+
+    func reportStreamFailure(url streamUrl: String) {
+        guard let url = URL(string: "\(baseURLString)/api/streams/report-failure"),
+              let body = try? JSONSerialization.data(withJSONObject: ["url": streamUrl]) else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        Task.detached { [session] in _ = try? await session.data(for: req) }
+    }
+
+    func sendHeartbeat(
+        contentId: String,
+        contentType: String,
+        title: String,
+        poster: String?,
+        season: Int?,
+        episode: Int?,
+        episodeTitle: String?,
+        nextSeason: Int?,
+        nextEpisode: Int?,
+        positionSec: Double,
+        durationSec: Double,
+        state: String
+    ) {
+        guard let url = URL(string: "\(baseURLString)/api/playback/heartbeat") else { return }
+        let payload: [String: Any] = [
+            "profileId": "default",
+            "contentId": contentId,
+            "contentType": (season ?? 0) > 0 || (episode ?? 0) > 0 ? "series" : contentType,
+            "title": title,
+            "poster": poster ?? "",
+            "season": season ?? 0,
+            "episode": episode ?? 0,
+            "episodeTitle": episodeTitle ?? "",
+            "nextSeason": nextSeason ?? 0,
+            "nextEpisode": nextEpisode ?? 0,
+            "positionSec": max(0, positionSec),
+            "durationSec": max(0, durationSec),
+            "state": state,
+            "deviceName": UIDevice.current.name,
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        Task.detached { [session] in _ = try? await session.data(for: req) }
+    }
+}

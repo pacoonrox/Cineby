@@ -1,8 +1,16 @@
 import SwiftUI
+import AVFoundation
 
 @main
 struct CinebyApp: App {
     @StateObject private var api = CompanionAPI.shared
+
+    init() {
+        // Configure tvOS moviePlayback audio session so HDMI/eARC/Wireless Audio Sync
+        // applies proper A/V lip-sync latency compensation.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
 
     var body: some Scene {
         WindowGroup {

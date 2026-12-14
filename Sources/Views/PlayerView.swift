@@ -875,8 +875,8 @@ struct PlayerView: View {
         lastKnownPosition = target
         player.seek(
             to: CMTime(seconds: target, preferredTimescale: 600),
-            toleranceBefore: CMTime(seconds: 2.0, preferredTimescale: 600),
-            toleranceAfter: CMTime(seconds: 2.0, preferredTimescale: 600)
+            toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
+            toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
         )
         scheduleHUDAutoHide()
     }
@@ -884,6 +884,8 @@ struct PlayerView: View {
     // MARK: - Playback Pipeline
 
     private func startPlaybackFlow(for req: PlaybackLaunchRequest) async {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
         cleanup(sendFinalPulse: false)
         isPreparing = true
         isBuffering = false

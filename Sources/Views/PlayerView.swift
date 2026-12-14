@@ -1,8 +1,11 @@
 import SwiftUI
-import AVKit
 import AVFoundation
 
 struct PlayerView: View {
+    enum ControlID: Hashable {
+        case back10, playPause, fwd10, nextEpisode, tracks, switchServer
+    }
+
     @EnvironmentObject private var api: CompanionAPI
     let request: PlaybackLaunchRequest
     let onDismiss: () -> Void
@@ -26,12 +29,15 @@ struct PlayerView: View {
     @State private var selectedAudioName = "Default"
     @State private var selectedSubtitleName = "Off"
 
+    @FocusState private var focusedControl: ControlID?
+
     @State private var heartbeatTask: Task<Void, Never>?
     @State private var hudHideTask: Task<Void, Never>?
     @State private var probeGuardTask: Task<Void, Never>?
+    @State private var stallGuardTask: Task<Void, Never>?
     @State private var timeObserver: Any?
     @State private var statusObserver: NSKeyValueObservation?
-    @State private var bufferObserver: NSKeyValueObservation?
+    @State private var timeControlObserver: NSKeyValueObservation?
     @State private var lastKnownPosition: Double = 0
 
     init(request: PlaybackLaunchRequest, onDismiss: @escaping () -> Void) {
@@ -56,22 +62,35 @@ struct PlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
+            // Pure non-focusable AVPlayerLayer so Siri Remote focus goes 100% to our HUD buttons
             if let player {
-                RawPlayerSurface(player: player)
+                PlayerLayerSurface(player: player)
                     .ignoresSafeArea()
+                    .allowsHitTesting(false)
             }
 
-            // Smooth minimal buffering state (never flashes premature errors while probing servers)
+            // Invisible wake button when HUD is hidden so tapping Select/Click wakes controls cleanly
+            if !showHUD && !isPreparing && errorText == nil {
+                Button {
+                    revealHUD()
+                } label: {
+                    Color.clear
+                }
+                .buttonStyle(.plain)
+                .ignoresSafeArea()
+            }
+
+            // Minimal buffering pill
             if isPreparing || isBuffering {
-                VStack(spacing: 16) {
+                VStack(spacing: 14) {
                     ProgressView()
-                        .scaleEffect(1.25)
+                        .scaleEffect(1.2)
                     Text(statusText)
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(.white.opacity(0.85))
                 }
-                .padding(.horizontal, 36)
-                .padding(.vertical, 24)
+                .padding(.horizontal, 34)
+                .padding(.vertical, 22)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
 
@@ -136,9 +155,8 @@ struct PlayerView: View {
 
                     Spacer()
 
-                    // Bottom Netflix-style progress bar & controls
+                    // Bottom Netflix-style progress bar & navigable controls
                     VStack(spacing: 18) {
-                        // Progress rail
                         VStack(spacing: 8) {
                             GeometryReader { geo in
                                 let pct = duration > 0 ? min(1, max(0, currentTime / duration)) : 0
@@ -168,13 +186,14 @@ struct PlayerView: View {
                             }
                         }
 
-                        // Action bar
+                        // Navigable transport & utility bar
                         HStack(spacing: 18) {
                             Button { seekBy(-10) } label: {
                                 Label("10s", systemImage: "gobackward.10")
                                     .font(.callout.weight(.semibold))
                             }
                             .buttonStyle(.bordered)
+                            .focused($focusedControl, equals: .back10)
 
                             Button { togglePlayPause() } label: {
                                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
@@ -183,12 +202,14 @@ struct PlayerView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(Color(red: 0.90, green: 0.08, blue: 0.14))
+                            .focused($focusedControl, equals: .playPause)
 
                             Button { seekBy(10) } label: {
                                 Label("10s", systemImage: "goforward.10")
                                     .font(.callout.weight(.semibold))
                             }
                             .buttonStyle(.bordered)
+                            .focused($focusedControl, equals: .fwd10)
 
                             Spacer()
 
@@ -198,6 +219,7 @@ struct PlayerView: View {
                                         .font(.callout.weight(.semibold))
                                 }
                                 .buttonStyle(.bordered)
+                                .focused($focusedControl, equals: .nextEpisode)
                             }
 
                             if !audioOptions.isEmpty || !subtitleOptions.isEmpty {
@@ -209,6 +231,7 @@ struct PlayerView: View {
                                         .font(.callout.weight(.semibold))
                                 }
                                 .buttonStyle(.bordered)
+                                .focused($focusedControl, equals: .tracks)
                             }
 
                             if streams.count > 1 {
@@ -217,8 +240,10 @@ struct PlayerView: View {
                                         .font(.callout.weight(.semibold))
                                 }
                                 .buttonStyle(.bordered)
+                                .focused($focusedControl, equals: .switchServer)
                             }
                         }
+                        .focusSection()
                     }
                     .padding(.horizontal, 68)
                     .padding(.top, 36)
@@ -232,9 +257,11 @@ struct PlayerView: View {
                     )
                 }
                 .transition(.opacity)
+                .onChange(of: focusedControl) { _, _ in
+                    scheduleHUDAutoHide()
+                }
             }
 
-            // Netflix-style Next Episode quick-jump card near end of episode
             if showNextEpisodePrompt && !showHUD {
                 VStack {
                     Spacer()
@@ -271,13 +298,6 @@ struct PlayerView: View {
         .onPlayPauseCommand {
             togglePlayPause()
             revealHUD()
-        }
-        .onMoveCommand { dir in
-            revealHUD()
-            if !showHUD {
-                if dir == .left { seekBy(-10) }
-                if dir == .right { seekBy(10) }
-            }
         }
         .onExitCommand {
             if showHUD {
@@ -321,8 +341,9 @@ struct PlayerView: View {
         }
     }
 
-    private func loadStream(at index: Int) {
+    private func loadStream(at index: Int, capBitrate: Double? = nil) {
         probeGuardTask?.cancel()
+        stallGuardTask?.cancel()
         guard index < streams.count else {
             isPreparing = false
             isBuffering = false
@@ -346,13 +367,15 @@ struct PlayerView: View {
         }
         let asset = AVURLAsset(url: url, options: options)
         let item = AVPlayerItem(asset: asset)
-        // Smooth forward buffer to prevent choppy skipping/scrubbing
-        item.preferredForwardBufferDuration = 14
+        // Snappy 4s forward buffer avoids 4K transition stalls while keeping scrubbing smooth
+        item.preferredForwardBufferDuration = 4
+        if let capBitrate {
+            item.preferredPeakBitRate = capBitrate
+        }
 
         let avPlayer = AVPlayer(playerItem: item)
         avPlayer.automaticallyWaitsToMinimizeStalling = true
 
-        // Minimal 6s readiness probe guard: if a server hangs before becoming ready, rotate silently
         probeGuardTask = Task {
             try? await Task.sleep(for: .seconds(6))
             guard !Task.isCancelled else { return }
@@ -393,12 +416,38 @@ struct PlayerView: View {
             }
         }
 
-        bufferObserver?.invalidate()
-        bufferObserver = item.observe(\.isPlaybackLikelyToKeepUp, options: [.new]) { observedItem, _ in
+        // Observe real AVPlayer.timeControlStatus instead of isPlaybackLikelyToKeepUp
+        timeControlObserver?.invalidate()
+        timeControlObserver = avPlayer.observe(\.timeControlStatus, options: [.new]) { p, _ in
             Task { @MainActor in
-                if !isPreparing {
-                    isBuffering = !observedItem.isPlaybackLikelyToKeepUp && isPlaying
-                    if isBuffering { statusText = "Buffering…" }
+                switch p.timeControlStatus {
+                case .playing:
+                    isPlaying = true
+                    isBuffering = false
+                    stallGuardTask?.cancel()
+                case .paused:
+                    isPlaying = false
+                    isBuffering = false
+                    stallGuardTask?.cancel()
+                case .waitingToPlayAtSpecifiedRate:
+                    if !isPreparing {
+                        isBuffering = true
+                        statusText = "Buffering…"
+                        // If a 4K stream stalls >7s continuously, step down bitrate to smooth 1080p
+                        stallGuardTask?.cancel()
+                        stallGuardTask = Task {
+                            try? await Task.sleep(for: .seconds(7))
+                            guard !Task.isCancelled, p.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+                            if item.preferredPeakBitRate == 0 || item.preferredPeakBitRate > 7_000_000 {
+                                item.preferredPeakBitRate = 6_500_000
+                                statusText = "Adjusting quality for smooth playback…"
+                            } else {
+                                failoverToNext(failedUrl: option.directUrl ?? option.url)
+                            }
+                        }
+                    }
+                @unknown default:
+                    break
                 }
             }
         }
@@ -463,7 +512,6 @@ struct PlayerView: View {
                 if let d = avPlayer.currentItem?.duration.seconds, d.isFinite && d > 0 {
                     duration = d
                 }
-                isPlaying = avPlayer.rate > 0
             }
         }
     }
@@ -492,7 +540,7 @@ struct PlayerView: View {
             toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600),
             toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)
         )
-        revealHUD()
+        scheduleHUDAutoHide()
     }
 
     private func switchToNextServerManually() {
@@ -530,13 +578,18 @@ struct PlayerView: View {
 
     private func revealHUD() {
         withAnimation(.easeInOut(duration: 0.2)) { showHUD = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            if focusedControl == nil {
+                focusedControl = .playPause
+            }
+        }
         scheduleHUDAutoHide()
     }
 
     private func scheduleHUDAutoHide() {
         hudHideTask?.cancel()
         hudHideTask = Task {
-            try? await Task.sleep(for: .seconds(4.5))
+            try? await Task.sleep(for: .seconds(5.0))
             guard !Task.isCancelled, isPlaying, !showTrackSheet else { return }
             withAnimation(.easeOut(duration: 0.3)) { showHUD = false }
         }
@@ -581,14 +634,15 @@ struct PlayerView: View {
         heartbeatTask?.cancel()
         hudHideTask?.cancel()
         probeGuardTask?.cancel()
+        stallGuardTask?.cancel()
         if let obs = timeObserver, let p = player {
             p.removeTimeObserver(obs)
         }
         timeObserver = nil
         statusObserver?.invalidate()
         statusObserver = nil
-        bufferObserver?.invalidate()
-        bufferObserver = nil
+        timeControlObserver?.invalidate()
+        timeControlObserver = nil
         player?.pause()
         player = nil
     }
@@ -669,19 +723,27 @@ private struct TrackSelectionSheet: View {
     }
 }
 
-private struct RawPlayerSurface: UIViewControllerRepresentable {
+/// Pure non-focusable AVPlayerLayer view so tvOS Siri Remote focus stays on SwiftUI HUD controls.
+private struct PlayerLayerSurface: UIViewRepresentable {
     let player: AVPlayer
 
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let vc = AVPlayerViewController()
-        vc.player = player
-        vc.showsPlaybackControls = false
-        return vc
+    final class PlayerUIView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     }
 
-    func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
-        if uiViewController.player !== player {
-            uiViewController.player = player
+    func makeUIView(context: Context) -> PlayerUIView {
+        let v = PlayerUIView()
+        v.backgroundColor = .black
+        v.isUserInteractionEnabled = false
+        v.playerLayer.videoGravity = .resizeAspect
+        v.playerLayer.player = player
+        return v
+    }
+
+    func updateUIView(_ uiView: PlayerUIView, context: Context) {
+        if uiView.playerLayer.player !== player {
+            uiView.playerLayer.player = player
         }
     }
 }

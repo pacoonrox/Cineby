@@ -60,6 +60,8 @@ private struct VividPillWrapper: View {
     var body: some View {
         configuration.label
             .font(.callout.weight(isFocused || isSelected ? .bold : .semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(isFocused ? Color(red: 0.05, green: 0.06, blue: 0.10) : Color.white)
             .padding(.horizontal, 22)
             .padding(.vertical, 12)

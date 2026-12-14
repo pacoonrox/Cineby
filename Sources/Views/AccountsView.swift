@@ -10,22 +10,6 @@ enum AvatarPalette {
         ("slate", "Silver", [Color(red: 0.42, green: 0.48, blue: 0.58), Color(red: 0.18, green: 0.22, blue: 0.28)]),
     ]
 
-    /// Classic Netflix-style stylized icon avatars (zero Disney!)
-    static let classicIcons: [(id: String, name: String, emoji: String, color: String)] = [
-        ("emoji:😎", "Classic Shades", "😎", "blue"),
-        ("emoji:🤖", "Bot", "🤖", "teal"),
-        ("emoji:🥷", "Ninja", "🥷", "slate"),
-        ("emoji:🐼", "Panda", "🐼", "emerald"),
-        ("emoji:🦊", "Fox", "🦊", "amber"),
-        ("emoji:🐱", "Cat", "🐱", "crimson"),
-        ("emoji:👽", "Alien", "👽", "emerald"),
-        ("emoji:🚀", "Rocket", "🚀", "blue"),
-        ("emoji:🔥", "Flame", "🔥", "amber"),
-        ("emoji:🍿", "Popcorn", "🍿", "crimson"),
-        ("emoji:👑", "Crown", "👑", "amber"),
-        ("emoji:⚡", "Bolt", "⚡", "teal"),
-    ]
-
     static func gradient(for id: String?) -> [Color] {
         options.first(where: { $0.id == id })?.colors ?? options[0].colors
     }
@@ -292,7 +276,7 @@ struct AccountsView: View {
         .background(Color(red: 0.04, green: 0.045, blue: 0.075).ignoresSafeArea())
         .onExitCommand { onDismiss?() }
         .task { _ = await api.fetchProfiles() }
-        .sheet(isPresented: $showCreateSheet) {
+        .fullScreenCover(isPresented: $showCreateSheet) {
             AccountEditorSheet(
                 title: "Create Account",
                 initialName: "",
@@ -307,7 +291,7 @@ struct AccountsView: View {
                 }
             }
         }
-        .sheet(item: $editTarget) { target in
+        .fullScreenCover(item: $editTarget) { target in
             AccountEditorSheet(
                 title: "Edit Account",
                 initialName: target.name,
@@ -350,140 +334,116 @@ private struct AccountEditorSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 36) {
-                    // Live preview + Name input + Save/Cancel
-                    HStack(spacing: 32) {
-                        ProfileAvatarView(
-                            avatarUrl: selectedAvatarUrl,
-                            avatarColor: selectedColor,
-                            fallbackInitials: String(name.prefix(2)).uppercased(),
-                            size: 132
-                        )
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 36) {
+                // Spacious full-screen header + live preview + single-line Save/Cancel buttons
+                HStack(alignment: .center, spacing: 36) {
+                    ProfileAvatarView(
+                        avatarUrl: selectedAvatarUrl,
+                        avatarColor: selectedColor,
+                        fallbackInitials: String(name.prefix(2)).uppercased(),
+                        size: 148
+                    )
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 2))
 
-                        VStack(alignment: .leading, spacing: 18) {
-                            TextField("Account Name (e.g. Dave, Mom)", text: $name)
-                                .frame(maxWidth: 560)
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text(title)
+                            .font(.system(size: 40, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
 
-                            HStack(spacing: 16) {
-                                Button("Save Account") {
-                                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    guard !trimmed.isEmpty else { return }
-                                    onSave(trimmed, selectedColor, selectedAvatarUrl)
-                                    dismiss()
-                                }
-                                .buttonStyle(VividPillButtonStyle(isSelected: true))
-                                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        TextField("Account Name (e.g. Dave, Mom)", text: $name)
+                            .frame(width: 540)
 
-                                Button("Cancel") { dismiss() }
-                                    .buttonStyle(VividPillButtonStyle(isSelected: false))
+                        HStack(spacing: 18) {
+                            Button("Save Account") {
+                                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !trimmed.isEmpty else { return }
+                                onSave(trimmed, selectedColor, selectedAvatarUrl)
+                                dismiss()
                             }
-                        }
-                        Spacer()
-                    }
-                    .padding(.horizontal, 60)
+                            .buttonStyle(VividPillButtonStyle(isSelected: true))
+                            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                    // Classic Vivid / Netflix-style Icons
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Classic Icons")
-                            .font(.title3.weight(.bold))
-                            .padding(.horizontal, 60)
-
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 22) {
-                                ForEach(AvatarPalette.classicIcons, id: \.id) { icon in
-                                    let isPicked = (selectedAvatarUrl == icon.id)
-                                    Button {
-                                        selectedAvatarUrl = icon.id
-                                        selectedColor = icon.color
-                                    } label: {
-                                        VStack(spacing: 8) {
-                                            ProfileAvatarView(
-                                                avatarUrl: icon.id,
-                                                avatarColor: icon.color,
-                                                fallbackInitials: nil,
-                                                size: 118
-                                            )
-                                            .overlay(
-                                                Circle().strokeBorder(Color.white, lineWidth: isPicked ? 4 : 0)
-                                            )
-                                            Text(icon.name)
-                                                .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(.white.opacity(0.85))
-                                                .lineLimit(1)
-                                        }
-                                        .padding(8)
-                                    }
-                                    .buttonStyle(InfuseFocusStyle(cornerRadius: 20, scale: 1.08))
-                                }
-                            }
-                            .padding(.horizontal, 60)
-                            .padding(.vertical, 10)
+                            Button("Cancel") { dismiss() }
+                                .buttonStyle(VividPillButtonStyle(isSelected: false))
                         }
                         .focusSection()
                     }
 
-                    // Streaming Service Avatars (Netflix, Prime Video, HBO & Apple TV+ — zero Disney!)
-                    if isLoadingAvatars && avatarGroups.isEmpty {
-                        HStack {
-                            Spacer()
-                            ProgressView("Loading Netflix, Prime, HBO & Apple TV+ avatars…")
-                                .padding(.vertical, 30)
-                            Spacer()
-                        }
-                    } else {
-                        ForEach(avatarGroups) { group in
-                            VStack(alignment: .leading, spacing: 14) {
-                                Text(group.category)
-                                    .font(.title3.weight(.bold))
-                                    .padding(.horizontal, 60)
+                    Spacer()
+                }
+                .padding(.horizontal, 80)
 
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    LazyHStack(spacing: 22) {
-                                        ForEach(group.items) { av in
-                                            let isPicked = (selectedAvatarUrl == av.url)
-                                            Button {
-                                                selectedAvatarUrl = av.url
-                                            } label: {
-                                                VStack(spacing: 8) {
-                                                    ProfileAvatarView(
-                                                        avatarUrl: av.url,
-                                                        avatarColor: selectedColor,
-                                                        fallbackInitials: nil,
-                                                        size: 124
-                                                    )
-                                                    .overlay(
-                                                        Circle().strokeBorder(Color.white, lineWidth: isPicked ? 4 : 0)
-                                                    )
-                                                    Text(av.name)
-                                                        .font(.caption2.weight(.semibold))
-                                                        .foregroundStyle(.white.opacity(0.85))
-                                                        .lineLimit(1)
-                                                        .frame(width: 124)
-                                                }
-                                                .padding(8)
+                // Vivid Originals + Netflix, Prime Video, HBO & Apple TV+ Avatars (zero emojis, zero Disney!)
+                if isLoadingAvatars && avatarGroups.isEmpty {
+                    HStack {
+                        Spacer()
+                        ProgressView("Loading avatars…")
+                            .padding(.vertical, 60)
+                        Spacer()
+                    }
+                } else {
+                    ForEach(avatarGroups) { group in
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text(group.category)
+                                .font(.title3.weight(.bold))
+                                .padding(.horizontal, 80)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                LazyHStack(spacing: 24) {
+                                    ForEach(group.items) { av in
+                                        let isPicked = (selectedAvatarUrl == av.url)
+                                        Button {
+                                            selectedAvatarUrl = av.url
+                                        } label: {
+                                            VStack(spacing: 10) {
+                                                ProfileAvatarView(
+                                                    avatarUrl: av.url,
+                                                    avatarColor: selectedColor,
+                                                    fallbackInitials: nil,
+                                                    size: 136
+                                                )
+                                                .overlay(
+                                                    Circle().strokeBorder(Color.white, lineWidth: isPicked ? 4 : 0)
+                                                )
+                                                Text(av.name)
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(.white.opacity(0.88))
+                                                    .lineLimit(1)
+                                                    .frame(width: 136)
                                             }
-                                            .buttonStyle(InfuseFocusStyle(cornerRadius: 20, scale: 1.08))
+                                            .padding(8)
                                         }
+                                        .buttonStyle(InfuseFocusStyle(cornerRadius: 22, scale: 1.08))
                                     }
-                                    .padding(.horizontal, 60)
-                                    .padding(.vertical, 10)
                                 }
-                                .focusSection()
+                                .padding(.horizontal, 80)
+                                .padding(.vertical, 10)
                             }
+                            .focusSection()
                         }
                     }
                 }
-                .padding(.top, 28)
-                .padding(.bottom, 60)
             }
-            .navigationTitle(title)
-            .task {
-                isLoadingAvatars = true
-                avatarGroups = await api.fetchAvatarCatalog()
-                isLoadingAvatars = false
-            }
+            .padding(.top, 48)
+            .padding(.bottom, 80)
+        }
+        .background(
+            LinearGradient(
+                colors: [
+                    Color(red: 0.04, green: 0.045, blue: 0.075),
+                    Color(red: 0.02, green: 0.022, blue: 0.036),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+        )
+        .onExitCommand { dismiss() }
+        .task {
+            isLoadingAvatars = true
+            avatarGroups = await api.fetchAvatarCatalog()
+            isLoadingAvatars = false
         }
     }
 }

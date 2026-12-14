@@ -14,12 +14,19 @@ struct CinebyApp: App {
 }
 
 struct RootShellView: View {
+    enum HeaderFocus: Hashable {
+        case account
+        case tab(Int)
+    }
+
     @EnvironmentObject private var api: CompanionAPI
     @State private var selectedTab = 0
     @State private var showSplash = true
     @State private var showProfilePicker = false
     @State private var activePlayback: PlaybackLaunchRequest?
     @State private var navStack: [NavDestination] = []
+    @State private var showExitPrompt = false
+    @FocusState private var headerFocus: HeaderFocus?
 
     private let tabs: [(id: Int, title: String, icon: String)] = [
         (0, "Home", "house.fill"),
@@ -79,13 +86,14 @@ struct RootShellView: View {
                             )
                         }
                         .buttonStyle(InfuseFocusStyle(cornerRadius: 48, scale: 1.08))
+                        .focused($headerFocus, equals: .account)
                     } else {
                         Color.clear.frame(width: 96, height: 96)
                     }
 
                     Spacer()
 
-                    // Centered 5-tab header bar (all 5 fit comfortably without scrolling)
+                    // Centered 5-tab header bar (default Up target from Home; press Left from Home for Accounts)
                     HStack(spacing: 14) {
                         ForEach(tabs, id: \.id) { tab in
                             Button {
@@ -98,8 +106,10 @@ struct RootShellView: View {
                                 }
                             }
                             .buttonStyle(VividPillButtonStyle(isSelected: selectedTab == tab.id))
+                            .focused($headerFocus, equals: .tab(tab.id))
                         }
                     }
+                    .focusSection()
 
                     Spacer()
 
@@ -115,7 +125,7 @@ struct RootShellView: View {
                         Color.clear.frame(width: 96, height: 1)
                     }
                 }
-                .focusSection()
+                .defaultFocus($headerFocus, .tab(selectedTab))
                 .padding(.horizontal, 60)
                 .padding(.top, 26)
                 .padding(.bottom, 10)
@@ -203,6 +213,23 @@ struct RootShellView: View {
                     .transition(.opacity)
                     .zIndex(99)
             }
+        }
+        .onExitCommand {
+            if !navStack.isEmpty {
+                popNavigation()
+            } else if selectedTab != 0 {
+                selectedTab = 0
+            } else if !showProfilePicker && !showSplash {
+                showExitPrompt = true
+            }
+        }
+        .alert("Exit Vivid?", isPresented: $showExitPrompt) {
+            Button("Cancel", role: .cancel) {}
+            Button("Exit", role: .destructive) {
+                UIControl().sendAction(#selector(URLSessionTask.suspend), to: UIApplication.shared, for: nil)
+            }
+        } message: {
+            Text("Are you sure you want to leave Vivid and return to the Apple TV Home Screen?")
         }
         .fullScreenCover(item: $activePlayback) { req in
             PlayerView(request: req, onDismiss: { activePlayback = nil })

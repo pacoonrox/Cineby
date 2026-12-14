@@ -69,7 +69,7 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
             }
 
-            // Invisible wake button when HUD is hidden so tapping Select/Click wakes controls cleanly
+            // Invisible wake button when HUD is hidden so tapping Select or directional pad wakes controls cleanly
             if !showHUD && !isPreparing && errorText == nil {
                 Button {
                     revealHUD()
@@ -78,6 +78,9 @@ struct PlayerView: View {
                 }
                 .buttonStyle(.plain)
                 .ignoresSafeArea()
+                .onMoveCommand { _ in
+                    revealHUD()
+                }
             }
 
             // Minimal buffering pill
@@ -244,6 +247,7 @@ struct PlayerView: View {
                             }
                         }
                         .focusSection()
+                        .defaultFocus($focusedControl, .playPause)
                     }
                     .padding(.horizontal, 68)
                     .padding(.top, 36)
@@ -301,7 +305,7 @@ struct PlayerView: View {
         }
         .onExitCommand {
             if showHUD {
-                withAnimation(.easeOut(duration: 0.2)) { showHUD = false }
+                hideHUD()
             } else {
                 stopAndDismiss()
             }
@@ -319,26 +323,47 @@ struct PlayerView: View {
         currentTime = 0
         duration = 0
 
-        do {
-            let resp = try await api.fetchPlayableStreams(
-                type: req.mediaType,
-                id: req.contentId,
-                season: req.season,
-                episode: req.episode
-            )
-            streams = resp.streams
-            lastKnownPosition = resp.resumePositionSec
-            guard !streams.isEmpty else {
-                isPreparing = false
-                errorText = "No playable streams are available for this title right now."
-                return
+        var fetched: PlayResponse?
+        var lastError: Error?
+
+        for attempt in 1...2 {
+            do {
+                let resp = try await api.fetchPlayableStreams(
+                    type: req.mediaType,
+                    id: req.contentId,
+                    season: req.season,
+                    episode: req.episode
+                )
+                if !resp.streams.isEmpty {
+                    fetched = resp
+                    break
+                }
+                fetched = resp
+            } catch {
+                lastError = error
             }
-            currentIndex = 0
-            loadStream(at: 0)
-        } catch {
-            isPreparing = false
-            errorText = "Unable to connect to stream server."
+            if attempt == 1 {
+                statusText = "Checking backup servers…"
+                try? await Task.sleep(for: .milliseconds(1200))
+                guard !Task.isCancelled else { return }
+            }
         }
+
+        guard let resp = fetched else {
+            isPreparing = false
+            errorText = lastError != nil ? "Unable to connect to stream server." : "No playable streams are available for this title right now."
+            return
+        }
+
+        streams = resp.streams
+        lastKnownPosition = resp.resumePositionSec
+        guard !streams.isEmpty else {
+            isPreparing = false
+            errorText = "No playable streams are available for this title right now."
+            return
+        }
+        currentIndex = 0
+        loadStream(at: 0)
     }
 
     private func loadStream(at index: Int, capBitrate: Double? = nil) {
@@ -578,7 +603,7 @@ struct PlayerView: View {
 
     private func revealHUD() {
         withAnimation(.easeInOut(duration: 0.2)) { showHUD = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
             if focusedControl == nil {
                 focusedControl = .playPause
             }
@@ -586,12 +611,18 @@ struct PlayerView: View {
         scheduleHUDAutoHide()
     }
 
+    private func hideHUD() {
+        hudHideTask?.cancel()
+        focusedControl = nil
+        withAnimation(.easeOut(duration: 0.25)) { showHUD = false }
+    }
+
     private func scheduleHUDAutoHide() {
         hudHideTask?.cancel()
         hudHideTask = Task {
             try? await Task.sleep(for: .seconds(5.0))
             guard !Task.isCancelled, isPlaying, !showTrackSheet else { return }
-            withAnimation(.easeOut(duration: 0.3)) { showHUD = false }
+            hideHUD()
         }
     }
 

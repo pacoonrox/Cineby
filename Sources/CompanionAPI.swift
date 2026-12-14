@@ -15,6 +15,8 @@ final class CompanionAPI: ObservableObject {
         }
     }
 
+    @Published var favoriteIds: Set<String> = []
+
     private let session: URLSession
 
     private init() {
@@ -22,16 +24,23 @@ final class CompanionAPI: ObservableObject {
         self.baseURLString = saved.isEmpty ? Self.defaultBaseURL : saved
 
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 12
-        cfg.timeoutIntervalForResource = 20
+        cfg.timeoutIntervalForRequest = 25
+        cfg.timeoutIntervalForResource = 35
         self.session = URLSession(configuration: cfg)
+
+        Task { await self.refreshFavorites() }
     }
 
     private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         guard var comps = URLComponents(string: "\(baseURLString)\(path)") else {
             throw URLError(.badURL)
         }
-        if !query.isEmpty { comps.queryItems = query }
+        if !query.isEmpty {
+            comps.queryItems = query
+            // URLComponents leaves '+' unencoded in query items, which Express decodes as a space
+            // (breaking "Apple TV+", "Disney+", "Paramount+"). Percent-encode '+' explicitly.
+            comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         guard let url = comps.url else { throw URLError(.badURL) }
         let (data, resp) = try await session.data(from: url)
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -83,10 +92,16 @@ final class CompanionAPI: ObservableObject {
 
     func fetchFavorites() async throws -> [MediaItem] {
         let resp: FavoritesResponse = try await get("/api/favorites")
+        favoriteIds = Set(resp.items.map(\.id))
         return resp.items
     }
 
+    func refreshFavorites() async {
+        _ = try? await fetchFavorites()
+    }
+
     func addFavorite(_ item: MediaItem) async {
+        favoriteIds.insert(item.id)
         guard let url = URL(string: "\(baseURLString)/api/favorites") else { return }
         let payload: [String: Any] = [
             "profileId": "default",
@@ -107,8 +122,17 @@ final class CompanionAPI: ObservableObject {
     }
 
     func removeFavorite(contentId: String) async {
+        favoriteIds.remove(contentId)
         let encoded = contentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? contentId
         guard let url = URL(string: "\(baseURLString)/api/favorites/\(encoded)") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "DELETE"
+        _ = try? await session.data(for: req)
+    }
+
+    func removeProgress(contentId: String) async {
+        let encoded = contentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? contentId
+        guard let url = URL(string: "\(baseURLString)/api/progress/\(encoded)") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "DELETE"
         _ = try? await session.data(for: req)

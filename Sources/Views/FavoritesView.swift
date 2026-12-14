@@ -52,6 +52,9 @@ struct FavoritesView: View {
         }
         .task { await reload() }
         .onAppear { Task { await reload() } }
+        .onChange(of: api.favoriteIds) { _, newIds in
+            items.removeAll { !newIds.contains($0.id) }
+        }
     }
 
     private func reload() async {

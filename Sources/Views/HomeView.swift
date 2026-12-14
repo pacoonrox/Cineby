@@ -34,11 +34,23 @@ struct HomeView: View {
                 }
 
                 if let cw = home?.continueWatching, !cw.isEmpty {
-                    ProgressShelfView(title: "Continue Watching", entries: cw, onPlay: launchProgress)
+                    ProgressShelfView(
+                        title: "Continue Watching",
+                        entries: cw,
+                        onPlay: launchProgress,
+                        onDetails: openProgressDetails,
+                        onRemove: removeProgressEntry
+                    )
                 }
 
                 if let nextUp = home?.nextUp, !nextUp.isEmpty {
-                    ProgressShelfView(title: "Next Up", entries: nextUp, onPlay: launchProgress)
+                    ProgressShelfView(
+                        title: "Next Up",
+                        entries: nextUp,
+                        onPlay: launchProgress,
+                        onDetails: openProgressDetails,
+                        onRemove: removeProgressEntry
+                    )
                 }
 
                 // What's Hot (top trending movies & shows)
@@ -98,6 +110,11 @@ struct HomeView: View {
             .padding(.bottom, 80)
         }
         .task { await load() }
+        .onAppear {
+            if home != nil {
+                Task { await load() }
+            }
+        }
     }
 
     private func load() async {
@@ -109,6 +126,44 @@ struct HomeView: View {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+    }
+
+    private func removeProgressEntry(_ entry: ProgressEntry) {
+        if let current = home {
+            home = HomeResponse(
+                hero: current.hero,
+                continueWatching: current.continueWatching.filter { $0.content_id != entry.content_id },
+                nextUp: current.nextUp.filter { $0.content_id != entry.content_id },
+                networks: current.networks,
+                studios: current.studios,
+                shelves: current.shelves
+            )
+        }
+        Task {
+            await api.removeProgress(contentId: entry.content_id)
+        }
+    }
+
+    private func openProgressDetails(_ entry: ProgressEntry) {
+        let item = MediaItem(
+            id: entry.content_id,
+            type: entry.isSeries ? "series" : "movie",
+            name: entry.title.isEmpty ? entry.content_id : entry.title,
+            tagline: nil,
+            certification: nil,
+            director: nil,
+            poster: entry.poster,
+            background: entry.poster,
+            releaseInfo: nil,
+            imdbRating: nil,
+            description: nil,
+            runtime: nil,
+            genres: nil,
+            cast: nil,
+            recommendations: nil,
+            seasons: nil
+        )
+        onSelectItem(item)
     }
 
     private func launchProgress(_ entry: ProgressEntry) {
@@ -222,9 +277,12 @@ private struct HeroBannerView: View {
 }
 
 private struct ProgressShelfView: View {
+    @EnvironmentObject private var api: CompanionAPI
     let title: String
     let entries: [ProgressEntry]
     let onPlay: (ProgressEntry) -> Void
+    let onDetails: (ProgressEntry) -> Void
+    let onRemove: (ProgressEntry) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -235,6 +293,7 @@ private struct ProgressShelfView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 34) {
                     ForEach(entries) { entry in
+                        let isFav = api.favoriteIds.contains(entry.content_id)
                         Button { onPlay(entry) } label: {
                             ZStack(alignment: .bottomLeading) {
                                 AsyncImage(url: URL(string: entry.poster ?? "")) { phase in
@@ -296,6 +355,49 @@ private struct ProgressShelfView: View {
                             .frame(width: 420, height: 236)
                         }
                         .buttonStyle(InfuseFocusStyle(cornerRadius: 20, scale: 1.05))
+                        .contextMenu {
+                            Button {
+                                onPlay(entry)
+                            } label: {
+                                Label(entry.position_sec > 5 ? "Resume" : "Play", systemImage: "play.fill")
+                            }
+
+                            Button {
+                                onDetails(entry)
+                            } label: {
+                                Label("View Details", systemImage: "info.circle")
+                            }
+
+                            Button {
+                                let item = MediaItem(
+                                    id: entry.content_id,
+                                    type: entry.isSeries ? "series" : "movie",
+                                    name: entry.title.isEmpty ? entry.content_id : entry.title,
+                                    tagline: nil, certification: nil, director: nil,
+                                    poster: entry.poster, background: entry.poster,
+                                    releaseInfo: nil, imdbRating: nil, description: nil,
+                                    runtime: nil, genres: nil, cast: nil, recommendations: nil, seasons: nil
+                                )
+                                Task {
+                                    if isFav {
+                                        await api.removeFavorite(contentId: entry.content_id)
+                                    } else {
+                                        await api.addFavorite(item)
+                                    }
+                                }
+                            } label: {
+                                Label(
+                                    isFav ? "Remove from My List" : "Add to My List",
+                                    systemImage: isFav ? "heart.slash" : "heart.fill"
+                                )
+                            }
+
+                            Button(role: .destructive) {
+                                onRemove(entry)
+                            } label: {
+                                Label("Remove from Continue Watching", systemImage: "trash")
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 72)
@@ -330,8 +432,13 @@ struct PosterShelfView: View {
 }
 
 struct PosterCardButton: View {
+    @EnvironmentObject private var api: CompanionAPI
     let item: MediaItem
     let onSelect: (MediaItem) -> Void
+
+    private var isFavorite: Bool {
+        api.favoriteIds.contains(item.id)
+    }
 
     var body: some View {
         Button { onSelect(item) } label: {
@@ -352,6 +459,27 @@ struct PosterCardButton: View {
             .clipped()
         }
         .buttonStyle(InfuseFocusStyle(cornerRadius: 18, scale: 1.07))
+        .contextMenu {
+            if isFavorite {
+                Button(role: .destructive) {
+                    Task { await api.removeFavorite(contentId: item.id) }
+                } label: {
+                    Label("Remove from My List", systemImage: "heart.slash")
+                }
+            } else {
+                Button {
+                    Task { await api.addFavorite(item) }
+                } label: {
+                    Label("Add to My List", systemImage: "heart.fill")
+                }
+            }
+
+            Button {
+                onSelect(item)
+            } label: {
+                Label("View Details", systemImage: "info.circle")
+            }
+        }
     }
 }
 
